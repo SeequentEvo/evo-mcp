@@ -2,561 +2,418 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+"""Compute tools adapt MCP inputs to evo-compute; task validation itself is covered by the SDK's tests."""
+
 import asyncio
 from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import jsonschema
 import pytest
 from evo.compute.client import JobClient
-from evo.compute.tasks.common.results import TaskAttribute
-from evo.compute.tasks.geostatistics.kriging import (
-    KrigingResultModel,
-    KrigingTargetResult,
-    OrdinaryKriging,
-    SimpleKriging,
-)
-from evo.objects import ObjectReference
+from evo.compute.tasks import common as compute_common
+from evo.compute.tasks.geostatistics.idw import IDWParameters
+from evo.compute.tasks.geostatistics.kriging import KrigingParameters
 from evo.objects.typed import Attribute, DownholeIntervals, PendingAttribute, PointSet, Regular3DGrid, Variogram
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.exceptions import ValidationError as InvalidArguments
-from pydantic import ValidationError
 
-from evo_mcp.tools import compute_tools
-from evo_mcp.tools.compute_tools import KrigingBuildParams, register_compute_tools
+from evo_mcp.tools.compute_tools import register_compute_tools
+from evo_mcp.utils import compute_helpers
+from evo_mcp.utils.compute_params import IDWBuildParams, KrigingBuildParams
+from evo_mcp.utils.tool_support import MCPFeedback
 
-HUB_URL = "https://hub.test.evo.bentley.com"
-ORG_ID = "00000000-0000-0000-0000-000000000099"
-WORKSPACE_ID = "00000000-0000-0000-0000-000000000088"
+HUB_URL = "https://api.test.evo.seequent.net"
+ORG_ID = "00000000-0000-0000-0000-000000000005"
+WORKSPACE_ID = "00000000-0000-0000-0000-000000000004"
+OTHER_WORKSPACE_ID = "00000000-0000-0000-0000-0000000000ff"
 TARGET_ID = "00000000-0000-0000-0000-000000000001"
 SOURCE_ID = "00000000-0000-0000-0000-000000000002"
 VARIOGRAM_ID = "00000000-0000-0000-0000-000000000003"
+SCHEMA_ID = "/objects/regular-3d-grid/1.0.0/regular-3d-grid.schema.json"
+ESTIMATION_TOOLS = ["kriging", "idw"]
+ROTATION = {"dip_azimuth": 45.0, "dip": 30.0, "pitch": 10.0}
+needs_evo_compute_0_3 = pytest.mark.skipif(
+    not hasattr(compute_common, "TaskParameters"), reason="SDK checks arrive in evo-compute 0.3.0"
+)
 
 
-def _object_url(object_id: str) -> str:
+def object_url(object_id: str) -> str:
     return f"{HUB_URL}/geoscience-object/orgs/{ORG_ID}/workspaces/{WORKSPACE_ID}/objects/{object_id}"
 
 
-def _mock_compute_objects(*, source_cls: type = DownholeIntervals) -> dict[str, Any]:
-    source_obj = MagicMock(spec=source_cls)
-    source_obj.metadata.url = ObjectReference(_object_url(SOURCE_ID))
-    grade_attr = MagicMock(spec=Attribute)
-    grade_attr.name = "grade"
-    grade_attr.key = "grade-key"
-    grade_attr.exists = True
-    grade_attr._obj = source_obj
-    grade_attr._context = SimpleNamespace(
-        schema_path="intervals.attributes" if source_cls is DownholeIntervals else "locations.attributes"
-    )
-    source_attrs = MagicMock()
-    source_attrs.__getitem__.side_effect = lambda name: (
-        grade_attr if name == "grade" else PendingAttribute(source_attrs, name)
-    )
-    source_attrs.__iter__.side_effect = lambda: iter([grade_attr])
-    source_obj.attributes = source_attrs
+class FakeAttributes:
+    """Mirrors evo-objects: unknown names resolve to pending attributes."""
 
-    target_obj = MagicMock(spec=Regular3DGrid)
-    target_obj.metadata.url = ObjectReference(_object_url(TARGET_ID))
-    target_parent = MagicMock()
-    target_parent._obj = target_obj
-    target_attrs = MagicMock()
-    target_attrs.__getitem__.side_effect = lambda name: PendingAttribute(target_parent, name)
-    target_obj.attributes = target_attrs
+    def __init__(self, obj: Any, schema_path: str) -> None:
+        self._obj = obj
+        self._context = SimpleNamespace(root_model=obj)
+        self._schema_path = schema_path
+        self._existing: dict[str, Any] = {}
 
-    variogram_obj = MagicMock(spec=Variogram)
-    variogram_obj.metadata.url = ObjectReference(_object_url(VARIOGRAM_ID))
+    def add(self, name: str) -> None:
+        attribute = MagicMock(spec=Attribute)
+        attribute.name = name
+        attribute.key = f"{name}-key"
+        attribute.exists = True
+        attribute._obj = self._obj
+        attribute._context = SimpleNamespace(schema_path=self._schema_path, root_model=self._obj)
+        self._existing[name] = attribute
 
+    def __getitem__(self, name: str) -> Any:
+        return self._existing.get(name) or PendingAttribute(self, name)
+
+    def __iter__(self):
+        return iter(self._existing.values())
+
+
+def fake_object(cls: type, object_id: str, schema_path: str = "attributes", *attributes: str) -> Any:
+    obj = MagicMock(spec=cls)
+    obj.metadata.url = object_url(object_id)
+    obj.attributes = FakeAttributes(obj, schema_path)
+    for name in attributes:
+        obj.attributes.add(name)
+    return obj
+
+
+def job_result(parameters: dict[str, Any]) -> dict[str, Any]:
+    target = parameters["target"]
+    name = target["attribute"].get("name", "estimate")
     return {
-        SOURCE_ID: source_obj,
-        TARGET_ID: target_obj,
-        VARIOGRAM_ID: variogram_obj,
+        "message": "Estimation complete",
+        "target": {
+            "reference": target["object"],
+            "name": "Target grid",
+            "schema_id": SCHEMA_ID,
+            "attribute": {"reference": f"cell_attributes[?name=='{name}']", "name": name},
+        },
     }
-
-
-def _build_compute_server() -> FastMCP:
-    mcp = FastMCP("compute-test")
-    register_compute_tools(mcp)
-    return mcp
-
-
-def _mock_job() -> AsyncMock:
-    job = AsyncMock()
-    job.wait_for_results.return_value = KrigingResultModel(
-        message="Kriging completed",
-        target=KrigingTargetResult(
-            reference=_object_url(TARGET_ID),
-            name="Target Grid",
-            description=None,
-            schema_id="/objects/regular-3d-grid/1.2.0/regular-3d-grid.schema.json",
-            attribute=TaskAttribute(reference="cell_attributes[?key=='est-key']", name="estimate"),
-        ),
-    )
-    return job
 
 
 @pytest.fixture
-def kriging_build_inputs() -> dict[str, Any]:
-    return {
+def compute(monkeypatch):
+    environment = SimpleNamespace(org_id=ORG_ID, workspace_id=WORKSPACE_ID, hub_url=HUB_URL)
+    context = MagicMock()
+    objects = {
+        SOURCE_ID: fake_object(PointSet, SOURCE_ID, "locations.attributes", "grade"),
+        TARGET_ID: fake_object(Regular3DGrid, TARGET_ID, "cell_attributes", "domain"),
+        VARIOGRAM_ID: fake_object(Variogram, VARIOGRAM_ID),
+    }
+
+    async def submit(*, parameters, result_type, **_):
+        return SimpleNamespace(
+            wait_for_results=AsyncMock(return_value=result_type.model_validate(job_result(parameters)))
+        )
+
+    submit_job = AsyncMock(side_effect=submit)
+    resolve = AsyncMock(side_effect=lambda _context, object_id: objects[object_id])
+    monkeypatch.setattr(compute_helpers, "get_workspace_environment", AsyncMock(return_value=environment))
+    monkeypatch.setattr(compute_helpers, "get_evo_context", AsyncMock(return_value=SimpleNamespace(connector=object())))
+    monkeypatch.setattr(compute_helpers.StaticContext, "from_environment", MagicMock(return_value=context))
+    monkeypatch.setattr(compute_helpers, "object_from_uuid", resolve)
+    monkeypatch.setattr(compute_helpers, "format_task_result_with_target", lambda result: "<div>Result</div>")
+    monkeypatch.setattr(JobClient, "submit", submit_job)
+    server = FastMCP("compute-test")
+    register_compute_tools(server)
+    return SimpleNamespace(server=server, context=context, objects=objects, resolve=resolve, submit=submit_job)
+
+
+def build_inputs(tool: str, **overrides: Any) -> dict[str, Any]:
+    inputs = {
         "target_object_id": TARGET_ID,
         "target_attribute": "estimate",
         "point_set_object_id": SOURCE_ID,
         "point_set_attribute": "grade",
-        "variogram_object_id": VARIOGRAM_ID,
         "neighborhood": {
-            "ellipsoid": {"ranges": {"major": 100, "semi_major": 75, "minor": 50}},
+            "ellipsoid": {"ellipsoid_ranges": {"major": 100, "semi_major": 75, "minor": 50}},
             "max_samples": 20,
         },
     }
+    if tool == "kriging":
+        inputs["variogram_object_id"] = VARIOGRAM_ID
+    return {**inputs, **overrides}
 
 
-def test_kriging_build_parameters_use_canonical_discretization(kriging_build_inputs):
-    parameters = KrigingBuildParams(
-        **kriging_build_inputs,
-        block_discretization={"nx": 2, "ny": 3, "nz": 4},
+async def build(compute, tool: str, params: dict[str, Any]) -> dict[str, Any]:
+    result = await compute.server.call_tool(
+        f"{tool}_build_parameters", {"workspace_id": WORKSPACE_ID, "params": params}
     )
-
-    payload = parameters.model_dump(mode="json")
-    assert payload["block_discretization"] == {"nx": 2, "ny": 3, "nz": 4}
-    assert "block_discretisation" not in payload
+    return result.structured_content
 
 
-def test_kriging_build_schema_uses_canonical_discretization_and_kriging_names():
-    properties = KrigingBuildParams.model_json_schema()["properties"]
-    assert "block_discretization" in properties
-    assert "block_discretisation" not in properties
-    assert "neighborhood" in properties
-    assert "search" not in properties
-    assert "kriging_method" in properties
-    assert "method" not in properties
+async def run(compute, tool: str, scenarios: list[dict[str, Any]]) -> dict[str, Any]:
+    result = await compute.server.call_tool(f"{tool}_run", {"workspace_id": WORKSPACE_ID, "scenarios": scenarios})
+    return result.structured_content
 
 
-def test_tool_validation_schemas_accept_ellipsoid_ranges_alias_and_optional_rotation(kriging_build_inputs):
-    mcp = _build_compute_server()
-    tool_schemas = {tool.name: tool.parameters for tool in asyncio.run(mcp.list_tools())}
+@needs_evo_compute_0_3
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_run_submits_the_built_payload_unchanged(compute, tool):
+    filters = {
+        "source_filter": {"where": {"attribute": "grade", "operator": "greater_than", "threshold": 0}},
+        "target_filter": {"where": {"attribute": "domain", "operator": "in", "values": ["ore"]}},
+    }
+    inputs = build_inputs(tool, **filters)
+    inputs["neighborhood"]["ellipsoid"]["rotation"] = ROTATION
 
-    build_validator = jsonschema.Draft202012Validator(tool_schemas["kriging_build_parameters"])
-    assert build_validator.is_valid({"workspace_id": WORKSPACE_ID, "params": kriging_build_inputs})
-    assert build_validator.is_valid(
-        {
-            "workspace_id": WORKSPACE_ID,
-            "params": {
-                **kriging_build_inputs,
+    built = await build(compute, tool, inputs)
+    assert built["source"]["filter"]["where"]["attribute"] == "locations.attributes[?key=='grade-key']"
+    assert built["target"]["filter"]["where"]["attribute"] == "cell_attributes[?key=='domain-key']"
+    assert built["target"]["attribute"] == {"operation": "create", "name": "estimate"}
+    assert built["neighborhood"]["ellipsoid"]["rotation"] == ROTATION
+
+    result = await run(compute, tool, [deepcopy(built)])
+
+    request = compute.submit.call_args.kwargs
+    assert request["parameters"] == built
+    assert request["topic"] == "geostatistics"
+    assert request["task"] == tool
+    assert request["preview"] is True
+    assert request["connector"] is compute.context.get_connector.return_value
+    assert result["status"] == "success"
+    assert result["scenarios_completed"] == 1
+    output = result["results"][0]
+    assert output["message"] == "Estimation complete"
+    assert output["target"]["attribute"]["name"] == "estimate"
+    assert output["target"]["locator"] == {
+        "org_id": ORG_ID,
+        "workspace_id": WORKSPACE_ID,
+        "object_id": TARGET_ID,
+        "hub_url": HUB_URL,
+    }
+    assert output["presentation"]["html"] == "<div>Result</div>"
+    assert output["presentation"]["portal_url"]
+    assert output["presentation"]["viewer_url"]
+
+
+@needs_evo_compute_0_3
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_run_schema_accepts_the_built_payload(compute, tool):
+    target_filter = {"where": {"attribute": "domain", "operator": "in", "values": ["ore"]}}
+    built = await build(compute, tool, build_inputs(tool, target_filter=target_filter))
+    schemas = {item.name: item.parameters for item in await compute.server.list_tools()}
+
+    validator = jsonschema.Draft202012Validator(schemas[f"{tool}_run"])
+
+    assert validator.is_valid({"workspace_id": WORKSPACE_ID, "scenarios": [built]})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_run_keeps_the_filters_and_diagnostics_nested_in_build_output(compute, tool):
+    built = await build(compute, tool, build_inputs(tool))
+    built["source"]["filter"] = {
+        "where": {
+            "type": "condition",
+            "attribute": built["source"]["attribute"],
+            "operator": "greater_than",
+            "threshold": 0,
+        }
+    }
+    built["target"]["filter"] = {
+        "where": {
+            "type": "condition",
+            "attribute": "cell_attributes[?key=='domain-key']",
+            "operator": "in",
+            "values": ["ore"],
+        }
+    }
+    if tool == "kriging":
+        built["target"]["diagnostics"] = {"kriging_variance": {"operation": "create", "name": "variance"}}
+
+    await run(compute, tool, [built])
+
+    submitted = compute.submit.call_args.kwargs["parameters"]
+    assert submitted["source"]["filter"]["where"]["threshold"] == 0
+    assert submitted["target"]["filter"]["where"]["values"] == ["ore"]
+    if tool == "kriging":
+        assert submitted["target"]["diagnostics"]["kriging_variance"]["name"] == "variance"
+
+
+@pytest.mark.asyncio
+async def test_kriging_build_accepts_legacy_search_and_method_names(compute):
+    inputs = build_inputs("kriging", method={"type": "simple", "mean": 2.5})
+    inputs["search"] = inputs.pop("neighborhood")
+
+    built = await build(compute, "kriging", inputs)
+
+    assert built["kriging_method"] == {"type": "simple", "mean": 2.5}
+    assert built["neighborhood"]["max_samples"] == 20
+    assert "search" not in built and "method" not in built
+
+
+@pytest.mark.parametrize(
+    ("build_params", "sdk_model", "objects"),
+    [
+        (KrigingBuildParams, KrigingParameters, {"source", "target", "variogram"}),
+        (IDWBuildParams, IDWParameters, {"source", "target"}),
+    ],
+)
+def test_build_inputs_offer_every_sdk_option(build_params, sdk_model, objects):
+    assert set(sdk_model.model_fields) - objects <= set(build_params.model_fields)
+
+
+@pytest.mark.asyncio
+async def test_idw_build_defaults_power_to_two(compute):
+    built = await build(compute, "idw", build_inputs("idw"))
+
+    assert built["power"] == 2.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_build_updates_an_existing_target_attribute(compute, tool):
+    compute.objects[TARGET_ID].attributes.add("estimate")
+
+    built = await build(compute, tool, build_inputs(tool))
+
+    assert built["target"]["attribute"] == {"operation": "update", "reference": "cell_attributes[?key=='estimate-key']"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+@pytest.mark.parametrize(
+    ("overrides", "error"),
+    [
+        ({"point_set_attribute": "missing"}, "'missing' does not exist"),
+        pytest.param(
+            {"target_filter": {"where": {"attribute": "missing", "operator": "in", "values": [1]}}},
+            "'missing' does not exist",
+            marks=needs_evo_compute_0_3,
+        ),
+        pytest.param(
+            {
                 "neighborhood": {
                     "ellipsoid": {"ellipsoid_ranges": {"major": 100, "semi_major": 75, "minor": 50}},
                     "max_samples": 20,
-                },
-            },
-        }
-    )
-    assert not build_validator.is_valid(
-        {
-            "workspace_id": WORKSPACE_ID,
-            "params": {
-                **kriging_build_inputs,
-                "neighborhood": {
-                    "ellipsoid": {"rotation": {"dip_azimuth": 45}},
-                    "max_samples": 20,
-                },
-            },
-        }
-    )
-    assert not build_validator.is_valid(
-        {
-            "workspace_id": WORKSPACE_ID,
-            "params": {
-                **kriging_build_inputs,
-                "neighborhood": {
-                    "ellipsoid": {
-                        "ranges": {"major": 100, "semi_major": 75, "minor": 50},
-                        "_rotation": {"dip_azimuth": 45},
-                    },
-                    "max_samples": 20,
-                },
-            },
-        }
-    )
-
-    run_validator = jsonschema.Draft202012Validator(tool_schemas["kriging_run"])
-    base_scenario = {
-        "source": {"object": _object_url(SOURCE_ID), "attribute": "intervals.attributes[?key=='grade-key']"},
-        "target": {"object": _object_url(TARGET_ID), "attribute": {"operation": "create", "name": "estimate"}},
-        "variogram": _object_url(VARIOGRAM_ID),
-        "neighborhood": {
-            "ellipsoid": {"ranges": {"major": 100.0, "semi_major": 75.0, "minor": 50.0}},
-            "max_samples": 20,
-        },
-    }
-    assert run_validator.is_valid({"workspace_id": WORKSPACE_ID, "scenarios": [base_scenario]})
-
-    serialization_ellipsoid = KrigingBuildParams.model_json_schema(mode="serialization")["$defs"]["SearchNeighborhood"][
-        "properties"
-    ]["ellipsoid"]
-    assert serialization_ellipsoid["required"] == ["ellipsoid_ranges", "rotation"]
-    assert "ranges" not in serialization_ellipsoid["properties"]
-
-
-@pytest.mark.parametrize("include_canonical", [False, True])
-def test_kriging_build_rejects_legacy_discretisation(kriging_build_inputs, include_canonical):
-    legacy_inputs = {**kriging_build_inputs, "block_discretisation": {"nx": 2, "ny": 3, "nz": 4}}
-    if include_canonical:
-        legacy_inputs["block_discretization"] = {"nx": 2, "ny": 3, "nz": 4}
-
-    with pytest.raises(ValidationError, match="block_discretisation"):
-        KrigingBuildParams(**legacy_inputs)
-
-
-def test_kriging_build_params_accepts_canonical_and_legacy_aliases(kriging_build_inputs):
-    default_params = KrigingBuildParams(**kriging_build_inputs)
-    assert isinstance(default_params.kriging_method, OrdinaryKriging)
-    assert default_params.method is default_params.kriging_method
-    assert default_params.search is default_params.neighborhood
-
-    legacy_inputs = {k: v for k, v in kriging_build_inputs.items() if k != "neighborhood"}
-    legacy_inputs["search"] = {
-        "ellipsoid": {
-            "ellipsoid_ranges": {"major": 200, "semi_major": 150, "minor": 100},
-            "rotation": {"dip_azimuth": 45, "dip": 30, "pitch": 15},
-        },
-        "max_samples": 24,
-        "max_samples_per_drillhole": 2,
-        "max_drillholes_per_estimate": 6,
-        "min_drillholes_per_estimate": 2,
-        "drillhole_limit_scope": "quadrant",
-    }
-    legacy_inputs["method"] = {"type": "simple", "mean": 1.25}
-
-    parsed = KrigingBuildParams(**legacy_inputs)
-    assert isinstance(parsed.kriging_method, SimpleKriging)
-    assert parsed.method.mean == 1.25
-    assert parsed.neighborhood.max_drillholes == 6
-    assert parsed.neighborhood.max_drillholes_per_estimate == 6
-    assert parsed.neighborhood.min_drillholes == 2
-    assert parsed.neighborhood.drillhole_limit_scope == "quadrant"
-
-    dumped = parsed.model_dump(mode="json")
-    assert "neighborhood" in dumped and "search" not in dumped
-    assert "kriging_method" in dumped and "method" not in dumped
-    assert dumped["neighborhood"]["max_drillholes"] == 6
-    assert dumped["neighborhood"]["min_drillholes"] == 2
-    assert dumped["neighborhood"]["drillhole_limit_scope"] == "quadrant"
-
-
-@pytest.mark.parametrize(
-    ("neighborhood_key", "method_key", "max_dh_key", "min_dh_key", "scope"),
-    [
-        ("neighborhood", "kriging_method", "max_drillholes", "min_drillholes", "global"),
-        ("search", "method", "max_drillholes_per_estimate", "min_drillholes_per_estimate", "quadrant"),
-        ("neighborhood", "kriging_method", "max_drillholes", "min_drillholes", "octant"),
-    ],
-)
-def test_kriging_build_to_run_round_trip_with_downhole_intervals(
-    neighborhood_key: str,
-    method_key: str,
-    max_dh_key: str,
-    min_dh_key: str,
-    scope: str,
-):
-    mcp = _build_compute_server()
-    objects = _mock_compute_objects(source_cls=DownholeIntervals)
-    env = SimpleNamespace(org_id=ORG_ID, workspace_id=WORKSPACE_ID, hub_url=HUB_URL)
-    evo_ctx = SimpleNamespace(connector=MagicMock())
-
-    params: dict[str, Any] = {
-        "target_object_id": TARGET_ID,
-        "target_attribute": "estimate",
-        "point_set_object_id": SOURCE_ID,
-        "point_set_attribute": "grade",
-        "variogram_object_id": VARIOGRAM_ID,
-        neighborhood_key: {
-            "ellipsoid": {
-                "ranges": {"major": 200.0, "semi_major": 150.0, "minor": 100.0},
-                "rotation": {"dip_azimuth": 45.0, "dip": 30.0, "pitch": 15.0},
-            },
-            "max_samples": 24,
-            "min_samples": 4,
-            "max_empty_octants": 4,
-            "max_samples_per_octant": 4,
-            "max_samples_per_drillhole": 2,
-            max_dh_key: 6,
-            min_dh_key: 2,
-            "drillhole_limit_scope": scope,
-        },
-        method_key: {"type": "simple", "mean": 2.5},
-        "source_filter": {
-            "where": {"type": "condition", "attribute": "grade", "operator": "greater_than", "threshold": 0.1}
-        },
-        "target_filter": {"where": {"type": "condition", "attribute": "domain", "operator": "in", "values": ["LMS1"]}},
-        "block_discretization": {"nx": 2, "ny": 2, "nz": 2},
-    }
-
-    with (
-        patch.object(compute_tools, "get_workspace_environment", new=AsyncMock(return_value=env)),
-        patch.object(compute_tools, "get_evo_context", new=AsyncMock(return_value=evo_ctx)),
-        patch.object(compute_tools.StaticContext, "from_environment", return_value=MagicMock()),
-        patch.object(
-            compute_tools,
-            "object_from_uuid",
-            new=AsyncMock(side_effect=lambda _ctx, oid: objects[oid]),
-        ),
-        patch.object(JobClient, "submit", new=AsyncMock(return_value=_mock_job())) as mock_submit,
-        patch.object(compute_tools, "format_task_result_with_target", return_value="<div>ok</div>"),
-    ):
-        built = asyncio.run(
-            mcp.call_tool("kriging_build_parameters", {"workspace_id": WORKSPACE_ID, "params": params})
-        ).structured_content
-
-        assert "neighborhood" in built and "search" not in built
-        assert "kriging_method" in built and "method" not in built
-        assert built["kriging_method"] == {"type": "simple", "mean": 2.5}
-        assert built["neighborhood"]["ellipsoid"] == {
-            "ellipsoid_ranges": {"major": 200.0, "semi_major": 150.0, "minor": 100.0},
-            "rotation": {"dip_azimuth": 45.0, "dip": 30.0, "pitch": 15.0},
-        }
-        assert built["neighborhood"]["max_drillholes"] == 6
-        assert built["neighborhood"]["min_drillholes"] == 2
-        if scope == "global":
-            assert "drillhole_limit_scope" not in built["neighborhood"]
-        else:
-            assert built["neighborhood"]["drillhole_limit_scope"] == scope
-
-        run_result = asyncio.run(
-            mcp.call_tool("kriging_run", {"workspace_id": WORKSPACE_ID, "scenarios": [deepcopy(built)]})
-        ).structured_content
-
-    assert run_result["status"] == "success"
-    assert run_result["scenarios_completed"] == 1
-    submitted = mock_submit.call_args.kwargs["parameters"]
-    assert submitted["neighborhood"] == built["neighborhood"]
-    assert submitted["kriging_method"] == {"type": "simple", "mean": 2.5}
-    assert submitted["source"]["filter"]["where"]["threshold"] == 0.1
-    assert submitted["target"]["filter"]["where"]["values"] == ["LMS1"]
-    assert submitted["block_discretization"] == {"nx": 2, "ny": 2, "nz": 2}
-
-
-def test_kriging_build_parameters_allows_pointset_without_active_drillhole_limits(kriging_build_inputs):
-    mcp = _build_compute_server()
-    objects = _mock_compute_objects(source_cls=PointSet)
-    env = SimpleNamespace(org_id=ORG_ID, workspace_id=WORKSPACE_ID, hub_url=HUB_URL)
-    evo_ctx = SimpleNamespace(connector=MagicMock())
-
-    inputs = deepcopy(kriging_build_inputs)
-    inputs["neighborhood"].update(
-        {
-            "max_samples_per_octant": 4,
-            "min_drillholes": 0,
-            "drillhole_limit_scope": "global",
-        }
-    )
-
-    with (
-        patch.object(compute_tools, "get_workspace_environment", new=AsyncMock(return_value=env)),
-        patch.object(compute_tools, "get_evo_context", new=AsyncMock(return_value=evo_ctx)),
-        patch.object(compute_tools.StaticContext, "from_environment", return_value=MagicMock()),
-        patch.object(
-            compute_tools,
-            "object_from_uuid",
-            new=AsyncMock(side_effect=lambda _ctx, oid: objects[oid]),
-        ),
-    ):
-        built = asyncio.run(
-            mcp.call_tool("kriging_build_parameters", {"workspace_id": WORKSPACE_ID, "params": inputs})
-        ).structured_content
-
-    assert "min_drillholes" not in built["neighborhood"]
-    assert "drillhole_limit_scope" not in built["neighborhood"]
-    assert built["neighborhood"]["max_samples_per_octant"] == 4
-
-
-@pytest.mark.parametrize(
-    "drillhole_limits",
-    [
-        {"max_samples_per_drillhole": 2},
-        {"max_drillholes": 4},
-        {"max_drillholes_per_estimate": 4},
-        {"min_drillholes": 2},
-        {"min_drillholes_per_estimate": 2},
-        {"max_samples_per_drillhole": 2, "drillhole_limit_scope": "quadrant"},
-        {"max_samples_per_drillhole": 2, "drillhole_limit_scope": "octant"},
-    ],
-)
-def test_kriging_build_parameters_rejects_drillhole_limits_on_pointset(
-    kriging_build_inputs: dict[str, Any],
-    drillhole_limits: dict[str, Any],
-):
-    mcp = _build_compute_server()
-    objects = _mock_compute_objects(source_cls=PointSet)
-    env = SimpleNamespace(org_id=ORG_ID, workspace_id=WORKSPACE_ID, hub_url=HUB_URL)
-    evo_ctx = SimpleNamespace(connector=MagicMock())
-
-    inputs = deepcopy(kriging_build_inputs)
-    inputs["neighborhood"].update(drillhole_limits)
-
-    with (
-        patch.object(compute_tools, "get_workspace_environment", new=AsyncMock(return_value=env)),
-        patch.object(compute_tools, "get_evo_context", new=AsyncMock(return_value=evo_ctx)),
-        patch.object(compute_tools.StaticContext, "from_environment", return_value=MagicMock()),
-        patch.object(
-            compute_tools,
-            "object_from_uuid",
-            new=AsyncMock(side_effect=lambda _ctx, oid: objects[oid]),
-        ),
-        pytest.raises(ToolError, match=r"DownholeIntervals.*PointSet"),
-    ):
-        asyncio.run(mcp.call_tool("kriging_build_parameters", {"workspace_id": WORKSPACE_ID, "params": inputs}))
-
-
-@pytest.mark.parametrize("scope", ["quadrant", "octant"])
-def test_non_global_drillhole_limit_scope_requires_max_samples_per_drillhole(
-    kriging_build_inputs: dict[str, Any],
-    scope: str,
-):
-    inputs = deepcopy(kriging_build_inputs)
-    inputs["neighborhood"]["drillhole_limit_scope"] = scope
-
-    with pytest.raises(ValidationError, match="requires max_samples_per_drillhole"):
-        KrigingBuildParams(**inputs)
-
-
-@pytest.mark.parametrize(
-    "conflicting_patch",
-    [
-        {
-            "search": {
-                "ellipsoid": {"ranges": {"major": 100, "semi_major": 75, "minor": 50}},
-                "max_samples": 12,
-            }
-        },
-        {
-            "kriging_method": {"type": "ordinary"},
-            "method": {"type": "simple", "mean": 5.0},
-        },
-        {
-            "neighborhood": {
-                "ellipsoid": {"ranges": {"major": 100, "semi_major": 75, "minor": 50}},
-                "max_samples": 20,
-                "max_drillholes": 6,
-                "max_drillholes_per_estimate": 4,
-            }
-        },
-        {
-            "neighborhood": {
-                "ellipsoid": {"ranges": {"major": 100, "semi_major": 75, "minor": 50}},
-                "max_samples": 20,
-                "min_drillholes": 2,
-                "min_drillholes_per_estimate": 3,
-            }
-        },
-    ],
-)
-def test_conflicting_aliases_are_rejected(
-    kriging_build_inputs: dict[str, Any],
-    conflicting_patch: dict[str, Any],
-):
-    inputs = {**deepcopy(kriging_build_inputs), **conflicting_patch}
-    with pytest.raises(ValidationError, match="Conflicting values"):
-        KrigingBuildParams(**inputs)
-
-
-@pytest.mark.parametrize(
-    "invalid_limits",
-    [
-        {"max_samples": 20, "min_samples": 9, "max_samples_per_octant": 1},
-        {"max_samples": 20, "min_samples": 7, "max_drillholes": 3, "max_samples_per_drillhole": 2},
-        {
-            "max_samples": 24,
-            "min_samples": 17,
-            "max_drillholes": 2,
-            "max_samples_per_drillhole": 2,
-            "drillhole_limit_scope": "quadrant",
-        },
-        {
-            "max_samples": 40,
-            "min_samples": 33,
-            "max_drillholes": 2,
-            "max_samples_per_drillhole": 2,
-            "drillhole_limit_scope": "octant",
-        },
-        {"max_samples": 20, "min_drillholes": 5, "max_drillholes": 4},
-        {"max_samples": 20, "max_empty_octants": 0, "max_drillholes": 2, "max_samples_per_drillhole": 2},
-    ],
-)
-def test_contradictory_sector_and_drillhole_ceilings_are_rejected(
-    kriging_build_inputs: dict[str, Any],
-    invalid_limits: dict[str, Any],
-):
-    inputs = deepcopy(kriging_build_inputs)
-    inputs["neighborhood"].update(invalid_limits)
-
-    with pytest.raises(ValidationError):
-        KrigingBuildParams(**inputs)
-
-
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda d: d.__setitem__("unexpected_top", 1),
-        lambda d: d["neighborhood"].__setitem__("unexpected_neighborhood", 1),
-        lambda d: d["neighborhood"]["ellipsoid"].__setitem__("_rotation", {"dip_azimuth": 10, "dip": 0, "pitch": 0}),
-        lambda d: d["neighborhood"]["ellipsoid"].__setitem__("unexpected_ellipsoid", 1),
-        lambda d: d["neighborhood"]["ellipsoid"]["ranges"].__setitem__("unexpected_range", 1),
-        lambda d: d["neighborhood"]["ellipsoid"].__setitem__(
-            "rotation", {"dip_azimuth": 10, "dip": 0, "pitch": 0, "unexpected_rot": 1}
-        ),
-        lambda d: d.__setitem__("kriging_method", {"type": "ordinary", "unexpected_method": 1}),
-        lambda d: d.__setitem__("block_discretization", {"nx": 2, "ny": 2, "nz": 2, "unexpected_bd": 1}),
-        lambda d: d.__setitem__(
-            "source_filter",
-            {
-                "where": {
-                    "type": "condition",
-                    "attribute": "grade",
-                    "operator": "greater_than",
-                    "threshold": 0.0,
-                    "extra": 1,
+                    "max_drillholes": 4,
                 }
             },
+            "DownholeIntervals",
+            marks=needs_evo_compute_0_3,
         ),
     ],
 )
-def test_unknown_fields_are_rejected_at_every_nesting_level_in_build(
-    kriging_build_inputs: dict[str, Any],
-    mutate: Any,
-):
-    inputs = deepcopy(kriging_build_inputs)
-    mutate(inputs)
-    with pytest.raises(ValidationError):
-        KrigingBuildParams(**inputs)
+async def test_build_reports_sdk_validation_errors(compute, tool, overrides, error):
+    with pytest.raises(ToolError, match=error):
+        await build(compute, tool, build_inputs(tool, **overrides))
+    compute.submit.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_build_accepts_drillhole_limits_for_downhole_intervals(compute):
+    compute.objects[SOURCE_ID] = fake_object(DownholeIntervals, SOURCE_ID, "intervals.attributes", "grade")
+    inputs = build_inputs("idw")
+    inputs["neighborhood"]["max_drillholes"] = 4
+
+    built = await build(compute, "idw", inputs)
+
+    assert built["source"]["attribute"] == "intervals.attributes[?key=='grade-key']"
+    assert built["neighborhood"]["max_drillholes"] == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+@pytest.mark.parametrize("field", ["point_set_attribute", "target_attribute"])
+async def test_build_rejects_blank_attribute_names(compute, tool, field):
+    with pytest.raises(InvalidArguments, match=field):
+        await build(compute, tool, build_inputs(tool, **{field: "   "}))
+    compute.resolve.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_build_rejects_unknown_inputs(compute, tool):
+    with pytest.raises(InvalidArguments, match="block_discretisation"):
+        await build(compute, tool, build_inputs(tool, block_discretisation={"nx": 2, "ny": 2, "nz": 2}))
+    compute.resolve.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda s: s.__setitem__("unexpected_top", 1),
-        lambda s: s["neighborhood"].__setitem__("unexpected_neighborhood", 1),
-        lambda s: s["neighborhood"]["ellipsoid"].__setitem__("_rotation", {"dip_azimuth": 10, "dip": 0, "pitch": 0}),
-        lambda s: s["kriging_method"].__setitem__("unexpected_method", 1),
-        lambda s: s["source"].__setitem__("unexpected_source", 1),
-        lambda s: s["target"]["attribute"].__setitem__("unexpected_attr", 1),
-    ],
+    ("tool", "field"),
+    [(tool, field) for tool in ESTIMATION_TOOLS for field in ("source", "target")] + [("kriging", "variogram")],
 )
-def test_unknown_fields_are_rejected_at_every_nesting_level_in_run(mutate: Any):
-    mcp = _build_compute_server()
-    scenario: dict[str, Any] = {
-        "source": {"object": _object_url(SOURCE_ID), "attribute": "intervals.attributes[?key=='grade-key']"},
-        "target": {"object": _object_url(TARGET_ID), "attribute": {"operation": "create", "name": "estimate"}},
-        "variogram": _object_url(VARIOGRAM_ID),
-        "neighborhood": {
-            "ellipsoid": {
-                "ellipsoid_ranges": {"major": 100.0, "semi_major": 75.0, "minor": 50.0},
-                "rotation": {"dip_azimuth": 0.0, "dip": 0.0, "pitch": 0.0},
-            },
-            "max_samples": 20,
-        },
-        "kriging_method": {"type": "ordinary"},
-    }
-    mutate(scenario)
-    with pytest.raises((InvalidArguments, ToolError)):
-        asyncio.run(mcp.call_tool("kriging_run", {"workspace_id": WORKSPACE_ID, "scenarios": [scenario]}))
+@pytest.mark.parametrize("move", [(WORKSPACE_ID, OTHER_WORKSPACE_ID), ("api.test", "api.other")])
+async def test_run_rejects_objects_outside_the_workspace(compute, tool, field, move):
+    built = await build(compute, tool, build_inputs(tool))
+    if field == "variogram":
+        built["variogram"] = built["variogram"].replace(*move)
+    else:
+        built[field]["object"] = built[field]["object"].replace(*move)
+
+    with pytest.raises(ToolError, match="outside workspace"):
+        await run(compute, tool, [built])
+    compute.submit.assert_not_awaited()
+
+
+@needs_evo_compute_0_3
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_run_rejects_scenarios_writing_the_same_attribute(compute, tool):
+    built = await build(compute, tool, build_inputs(tool))
+    duplicate = deepcopy(built)
+    duplicate["target"]["object"] += "?version=2"
+
+    with pytest.raises(ToolError, match="Output collision"):
+        await run(compute, tool, [built, duplicate])
+    compute.submit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [pytest.param(("unexpected",), 1, marks=needs_evo_compute_0_3), (("neighborhood", "max_samples"), 0)],
+)
+async def test_run_validates_payloads_with_the_sdk_models(compute, tool, path, value):
+    built = await build(compute, tool, build_inputs(tool))
+    container = built
+    for key in path[:-1]:
+        container = container[key]
+    container[path[-1]] = value
+
+    with pytest.raises(InvalidArguments):
+        await run(compute, tool, [built])
+    compute.submit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_run_requires_a_scenario(compute, tool):
+    with pytest.raises(InvalidArguments):
+        await run(compute, tool, [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_run_returns_results_in_scenario_order(compute, tool):
+    first = await build(compute, tool, build_inputs(tool))
+    second = await build(compute, tool, build_inputs(tool, target_attribute="estimate_two"))
+
+    result = await run(compute, tool, [first, second])
+
+    assert [item["target"]["attribute"]["name"] for item in result["results"]] == ["estimate", "estimate_two"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+async def test_run_reports_compute_errors(compute, tool):
+    built = await build(compute, tool, build_inputs(tool))
+    compute.submit.side_effect = RuntimeError("Compute service unavailable")
+
+    with pytest.raises(ToolError, match="Compute service unavailable"):
+        await run(compute, tool, [built])
+
+
+@pytest.mark.asyncio
+async def test_compute_feedback_forwards_progress():
+    context = SimpleNamespace(report_progress=AsyncMock())
+    MCPFeedback(context).progress(0.25, "Estimating")
+    await asyncio.sleep(0)
+    context.report_progress.assert_awaited_once_with(25.0, 100, "Estimating")
