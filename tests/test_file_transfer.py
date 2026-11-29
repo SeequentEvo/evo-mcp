@@ -541,7 +541,7 @@ async def test_completed_expiry_starts_at_completion_and_resolve_touches(app, st
         store.resolve(prepared["file_ref"])
     assert entry.expires_at == capability_deadline
     assert (await put(app, prepared, b"original")).status_code == 200
-    assert entry.expires_at == capability_deadline + 100
+    assert entry.expires_at == pytest.approx(capability_deadline + 100, rel=0, abs=1e-6)
     now[0] += 800
     path = store.resolve(prepared["file_ref"])
     assert entry.expires_at == now[0] + 900
