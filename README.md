@@ -356,11 +356,18 @@ MCP_HTTP_PORT=5000
 
 When using HTTP mode, the MCP server must be running and reachable at the configured URL. The setup scripts can start it automatically for you, or you can run it manually.
 
+##### Client protocol requirement
+
+**Important:** Evo MCP v0.2.0 and later requires the stateless MCP protocol (2026-07-28 or newer) for both stdio and HTTP clients. Clients that use the legacy `initialize` handshake or `Mcp-Session-Id` transport sessions cannot connect. Check that your MCP client supports this protocol version before connecting.
+
+With client-delegated authentication, call `create_session` and pass its `session_id` to stateful tools.
+
 ##### MCP tool filtering (optional)
 
 Set `MCP_TOOL_FILTER` environment variable in `.env` to filter available tools:
 - `admin` - Workspace/instance management and bulk data operations
 - `data` - Object import, download and query operations  
+- `compute` - Compute and geostatistics tools, plus the object staging tools they use
 - `all` - All tools (default)
 
 ```bash
@@ -552,8 +559,6 @@ uv run fastmcp call http://localhost:5000/mcp create_workspace \
   description="Test workspace" \
   --json
 ```
-
-> Note: The server requires stateless MCP (2026-07-28 or newer), including for server-managed authentication. Legacy `initialize` handshakes and `Mcp-Session-Id` transport sessions are not supported. Client-delegated tools additionally require an application-level `session_id` from `create_session`.
 
 ### Testing with a Google ADK agent
 
