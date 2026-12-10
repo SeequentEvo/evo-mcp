@@ -731,15 +731,15 @@ wheels = [
 
 [[package]]
 name = "evo-blockmodels"
-version = "0.10.0"
+version = "0.11.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "evo-sdk-common" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f6/a3/9bc6573919520158e07914a06a4a9ac42d1d8c2be45fa941b106afbad93b/evo_blockmodels-0.10.0.tar.gz", hash = "sha256:ee2af670afa16a0a1b0f94ab0e25749b88d7a928b80753f8e06be45d53d308a8", size = 69748, upload-time = "2026-11-17T22:46:30.432Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/4d/375891c27c108ccb8cfa09ca6ff69e1da5179dc5ff28030ccacf5021361a/evo_blockmodels-0.11.1.tar.gz", hash = "sha256:3e187736f1509b237b1992166bda7c37dc524e0c4b903e3a54d570adb98c6564", size = 73992, upload-time = "2026-12-07T03:09:36.983Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9c/11/61424437fa240b4d17e10346dddd54ad1ae1315d1462f6f52e10597fb9fb/evo_blockmodels-0.10.0-py3-none-any.whl", hash = "sha256:f1562580f6c933b1bb9d44bfdfa07d06f48f27af99e335240b2d5aaa39bf8b96", size = 97175, upload-time = "2026-11-17T22:46:28.995Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/9e/0c29b21584ee5c9e25122718405544b50316dc18fa94cf41e9006450ec37/evo_blockmodels-0.11.1-py3-none-any.whl", hash = "sha256:faf87693880817a435e2aae5f99cddfef515060afddf572163e175b9f0b0783b", size = 100959, upload-time = "2026-12-07T03:09:35.565Z" },
 ]
 
 [package.optional-dependencies]
@@ -749,8 +749,21 @@ utils = [
 ]
 
 [[package]]
-name = "evo-compute"
+name = "evo-colormaps"
 version = "0.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "evo-sdk-common" },
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/66/ff/e1fe79b2e5ef6739387801a2ee66e6f88842a85a2789a5148795d0e4aee1/evo_colormaps-0.1.1.tar.gz", hash = "sha256:2e3a4b82dcb2155d74b476cac7d4b7aafe32ed1970a8d30e7b21b938e15117f2", size = 13028, upload-time = "2026-12-07T03:11:19.591Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/af/aa/edb8e12781b3634502f655038a9a9a185716d7b7b6e51e5b18c1b59a7fb5/evo_colormaps-0.1.1-py3-none-any.whl", hash = "sha256:155fd7a7f9ec57ef396d27b2bc9aa76010ee228dff83de31f0f3a3e11fa38878", size = 22339, upload-time = "2026-12-07T03:11:18.647Z" },
+]
+
+[[package]]
+name = "evo-compute"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "evo-blockmodels", extra = ["utils"] },
@@ -759,22 +772,22 @@ dependencies = [
     { name = "pydantic" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/98/2f/54551baa51600c5fdf4b87ca7950e8daa98e132504d5a67a5f8ae9e0fc42/evo_compute-0.1.1.tar.gz", hash = "sha256:b60ff5a8fdebfb4ac47fc77cbb9ca13f657177c0766fd1f50aae59c8bbb8b1bf", size = 49797, upload-time = "2026-11-18T01:05:28.426Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/07/d7eeef6d4358a593ff09f916ad9e6ea945f838f7b1bd654bffaddd5a753f/evo_compute-0.2.0.tar.gz", hash = "sha256:c166b533cc19d32cce253fdac58193ab4e14284349580552cc35f2cce50488fd", size = 48795, upload-time = "2026-11-30T22:45:48.627Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4b/e7/3463d30b2c406b9f1cb6cb04088a9a0e2ea7f90ca58e985b73ab1cfbeda5/evo_compute-0.1.1-py3-none-any.whl", hash = "sha256:513821f899ea3987a5b9791f51256e7c088c85f396102794cda7a9b9d78f512e", size = 89798, upload-time = "2026-11-18T01:05:26.927Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/7e/9462c232519974c53be303344a9828fccdf9f5859479ca0ee3c11827783d/evo_compute-0.2.0-py3-none-any.whl", hash = "sha256:285e493f1684c5b9d161407cc2060c45ccdb7a9f3139212a6c18252662a2356c", size = 89231, upload-time = "2026-11-30T22:45:47.573Z" },
 ]
 
 [[package]]
 name = "evo-files"
-version = "0.2.4"
+version = "0.3.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "evo-sdk-common" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/df/08/c76c3047e79ca2be4f55810ba462453d42857bd86972413a58c6d1c2e9b0/evo_files-0.2.4.tar.gz", hash = "sha256:8a3a9a240a8cec819d0d4f2c71ba937e192ad86d26060a354b6b6e0929161541", size = 15481, upload-time = "2026-02-04T00:35:28.539Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/da/1b/14287b30be4fe8035d6fa8e70660160898faa13a91d1d744c6ced5e3272d/evo_files-0.3.1.tar.gz", hash = "sha256:49555cdd6e091953efe882b03102763a6528155f3aa407e62e5c11d23f7bb60f", size = 15691, upload-time = "2026-12-07T03:12:58.31Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bc/14/96c4e066cb44f9084244591f1187a149a51620efac6369508370e21fbd9f/evo_files-0.2.4-py3-none-any.whl", hash = "sha256:8c4b8656768afec9a78c9bb8d5c8d54911ab9ceaa723bfe32efdaa72fb750f76", size = 21538, upload-time = "2026-02-04T00:35:27.543Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/9d/c44992c9cdb6d72683fa82e53bd433398e2a3789b07a9a55c618c37ead20/evo_files-0.3.1-py3-none-any.whl", hash = "sha256:653392637095c5d3b3143c2b7e93b24c569d0ccb631d2b474020a34289237ce0", size = 21713, upload-time = "2026-12-07T03:12:57.426Z" },
 ]
 
 [[package]]
@@ -784,6 +797,8 @@ source = { virtual = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "cachetools" },
+    { name = "evo-blockmodels" },
+    { name = "evo-colormaps" },
     { name = "evo-compute" },
     { name = "evo-files" },
     { name = "evo-objects" },
@@ -800,6 +815,7 @@ dependencies = [
 
 [package.optional-dependencies]
 dev = [
+    { name = "packaging" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -811,15 +827,18 @@ dev = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.4" },
     { name = "cachetools", specifier = ">=7.1.2" },
-    { name = "evo-compute", specifier = ">=0.1.1" },
-    { name = "evo-files", specifier = ">=0.2.4" },
-    { name = "evo-objects", specifier = ">=0.7.0" },
+    { name = "evo-blockmodels", specifier = "==0.11.1" },
+    { name = "evo-colormaps", specifier = "==0.1.1" },
+    { name = "evo-compute", specifier = "==0.2.0" },
+    { name = "evo-files", specifier = "==0.3.1" },
+    { name = "evo-objects", specifier = "==0.12.1" },
     { name = "evo-schemas", specifier = ">=2025.9.2" },
-    { name = "evo-sdk-common", specifier = ">=0.6.0" },
+    { name = "evo-sdk-common", specifier = "==0.7.1" },
     { name = "evo-widgets", specifier = ">=0.2.0" },
     { name = "fastmcp", specifier = ">=4,<5" },
     { name = "google-adk", specifier = "==2.14.1" },
     { name = "numpy", specifier = ">=1.24.0" },
+    { name = "packaging", marker = "extra == 'dev'", specifier = ">=24.0" },
     { name = "pandas", specifier = ">=2.0.0" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4" },
     { name = "pyarrow", specifier = ">=14.0.0" },
@@ -834,15 +853,15 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "evo-objects"
-version = "0.7.0"
+version = "0.12.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "evo-sdk-common", extra = ["jmespath"] },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cc/a2/14016f2cc238a386c09409c7b832e7843767b1edf56bad16c56c05b14db8/evo_objects-0.7.0.tar.gz", hash = "sha256:fc0a0e150c15871ecec73c4545413f55d4f4b04c04dbbb1f555ecd794c5bb08b", size = 88061, upload-time = "2026-11-17T22:53:15.14Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/30/aa/32f818ffe7a77d2fcc4c376f8a61eeb4dd5d60935a823d8981a6b25d96bb/evo_objects-0.12.1.tar.gz", hash = "sha256:0c427e8bf63f1bd171ba355798290f26db6a58feca1e4274d1401d495fd7baf0", size = 93928, upload-time = "2026-12-07T03:13:42.51Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d1/13/78837cf18bb7f687f38d10d5994f16db7cf7b33530440b142efafc002731/evo_objects-0.7.0-py3-none-any.whl", hash = "sha256:9aeaf98875dc2dc3cda9d375f7b9f79ec4bcfb8975506dce886761a4edc1f041", size = 130283, upload-time = "2026-11-17T22:53:13.493Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/c2/a6e4ee2707ded1a0bd1657e46d851fa84d5f9d414906a43f68406f0324f8/evo_objects-0.12.1-py3-none-any.whl", hash = "sha256:f799a6a2bf1f86923d07293fbc783a565b44fa1a3cba060cb44e1f44ba81db0d", size = 136824, upload-time = "2026-12-07T03:13:41.455Z" },
 ]
 
 [package.optional-dependencies]
@@ -870,16 +889,15 @@ wheels = [
 
 [[package]]
 name = "evo-sdk-common"
-version = "0.6.0"
+version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pure-interface" },
     { name = "pydantic" },
     { name = "python-dateutil" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/62/27/92dfcf33851ee908bcfd45df22fcdf273e27cacb23b90d8050f3ebd19b38/evo_sdk_common-0.6.0.tar.gz", hash = "sha256:730efafe6efce764d903f773755670126cb8063b09be26f61d322da41cec8435", size = 128753, upload-time = "2026-11-17T22:38:29.224Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a6/9f/1f71b6d000c24fa3f61c1ae49d2fc77dce9b146b17f3a992f4d50c4e016a/evo_sdk_common-0.7.1.tar.gz", hash = "sha256:25080d672f371d430df09f1eda0aa7aef7315e41e93d93b1bbbb9c253a2302a1", size = 129971, upload-time = "2026-12-07T03:04:21.138Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/50/c8/f00c510f7db65dbaaed057d6421ffc327e61ef3a9c9587cac32c0e9f0fcf/evo_sdk_common-0.6.0-py3-none-any.whl", hash = "sha256:e4f4ce127f36841b9c4f2bee660f41ac7f9f96be00dc8699b9e67e529c9c068e", size = 197871, upload-time = "2026-11-17T22:38:27.872Z" },
+    { url = "https://files.pythonhosted.org/packages/65/c1/9a011c2e0a807f9e65bfd652868c8b185e725988e6f31ade85997f73b1d7/evo_sdk_common-0.7.1-py3-none-any.whl", hash = "sha256:97698337fcdcd0f2f52dee067ecce9985a5c59990c5e514fa58cbd84f98a1d69", size = 199851, upload-time = "2026-12-07T03:04:19.765Z" },
 ]
 
 [package.optional-dependencies]
@@ -1241,8 +1259,8 @@ name = "httpcore2"
 version = "2.16.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11" },
-    { name = "truststore" },
+    { name = "h11", marker = "sys_platform != 'emscripten'" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/92/9d/df40b41f7db0370f82019820709244e7b660c52aa3da3c9e5c4e8141f6e6/httpcore2-2.16.2.tar.gz", hash = "sha256:6c519d0f7b44f7269fa9bbb4d2763db395a4a2370f046d8e8e0a4b38227815d2", size = 70064, upload-time = "2026-11-16T10:12:19.491Z" }
 wheels = [
@@ -1961,7 +1979,7 @@ name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload-time = "2023-11-25T09:07:26.339Z" }
 wheels = [
@@ -2169,15 +2187,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/cd/05/0a34433a064256a578f1783a10da6df098ceaa4a57bbeaa96a6c0352786b/pure_eval-0.2.3.tar.gz", hash = "sha256:5f4e983f40564c576c7c8635ae88db5956bb2229d7e9237d03b3c0b0190eaf42", size = 19752, upload-time = "2024-07-21T12:58:21.801Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8e/37/efad0257dc6e593a18957422533ff0f87ede7c9c6ea010a2177d738fb82f/pure_eval-0.2.3-py3-none-any.whl", hash = "sha256:1db8e35b67b3d218d818ae653e27f06c3aa420901fa7b081ca98cbedc874e0d0", size = 11842, upload-time = "2024-07-21T12:58:20.04Z" },
-]
-
-[[package]]
-name = "pure-interface"
-version = "8.3.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/3c/10/d07cf934878084245920e032090e7f70cb57c51b14d4e08cd80200d63748/pure_interface-8.3.0.tar.gz", hash = "sha256:7366cb2804527f62ad99d26751e4eafc4a467a26419b6790f26182f54ce6c192", size = 62443, upload-time = "2026-02-15T20:12:58.706Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d3/4b/3ea4f98b6a4251531674ee261026953d520e4b4b06bfc4541b0a62dd8867/pure_interface-8.3.0-py3-none-any.whl", hash = "sha256:2b1e099fddcc722ad91caeabe0f9c9e171e451febe3865ca08e3612da343306b", size = 31243, upload-time = "2026-02-15T20:12:56.964Z" },
 ]
 
 [[package]]

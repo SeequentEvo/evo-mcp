@@ -51,13 +51,15 @@ _KRIGING_METHOD_ADAPTER: TypeAdapter[SimpleKriging | OrdinaryKriging] = TypeAdap
 
 
 def _clean_search_mapping(value: Mapping[str, Any]) -> dict[str, Any]:
-    """Deduplicate identical drillhole aliases before strict SearchNeighborhood validation."""
+    """Resolve drillhole aliases before strict SearchNeighborhood validation."""
     cleaned = dict(value)
     for canonical, legacy in (
         ("max_drillholes", "max_drillholes_per_estimate"),
         ("min_drillholes", "min_drillholes_per_estimate"),
     ):
-        if canonical in cleaned and legacy in cleaned and cleaned[canonical] == cleaned[legacy]:
+        if canonical in cleaned and legacy in cleaned:
+            if cleaned[canonical] != cleaned[legacy]:
+                raise ValueError(f"Conflicting values for {canonical!r} and {legacy!r}.")
             cleaned.pop(legacy)
     return cleaned
 
@@ -273,7 +275,7 @@ def _active_drillhole_limits(neighborhood: SearchNeighborhood) -> list[str]:
 def _normalize_kriging_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Normalize KrigingParameters serialization for MCP round-trips.
 
-    `KrigingParameters.model_dump(mode="json")` natively emits canonical
+    `KrigingParameters.model_dump(mode="json", by_alias=True)` emits canonical
     `neighborhood` (with `ellipsoid_ranges` and `rotation`) and `kriging_method`,
     which `SearchNeighborhood` and `KrigingParameters` re-validate directly.
 
@@ -284,6 +286,13 @@ def _normalize_kriging_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """
     if "search" in payload and "neighborhood" not in payload:
         payload["neighborhood"] = payload.pop("search")
+
+    neighborhood = payload.get("neighborhood")
+    if isinstance(neighborhood, dict):
+        if neighborhood.get("min_drillholes") == 0:
+            neighborhood.pop("min_drillholes")
+        if neighborhood.get("drillhole_limit_scope") == "global":
+            neighborhood.pop("drillhole_limit_scope")
 
     if "method" in payload and "kriging_method" not in payload:
         payload["kriging_method"] = payload.pop("method")
@@ -379,7 +388,7 @@ def register_compute_tools(mcp) -> None:
             block_discretization=params.block_discretization,
         )
 
-        return _normalize_kriging_payload(payload.model_dump(mode="json", exclude_none=True))
+        return _normalize_kriging_payload(payload.model_dump(mode="json", by_alias=True, exclude_none=True))
 
     def _format_single_result(
         result: Any,

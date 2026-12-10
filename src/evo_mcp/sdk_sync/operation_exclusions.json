@@ -1,0 +1,74 @@
+[
+  {
+    "client": "FileAPIClient",
+    "operation": "list_all_files",
+    "reason": "Covered by list_files, including workspace selection and path filtering.",
+    "sdk_package": "evo-files"
+  },
+  {
+    "client": "FileAPIClient",
+    "operation": "list_versions_by_path",
+    "reason": "Covered by list_file_versions, including workspace selection and path normalisation.",
+    "sdk_package": "evo-files"
+  },
+  {
+    "client": "ObjectAPIClient",
+    "operation": "list_all_objects",
+    "reason": "Covered by list_objects, including workspace selection and the deleted filter. The SDK operation also reads every page and supports ordering and schema filters.",
+    "sdk_package": "evo-objects"
+  },
+  {
+    "client": "DiscoveryAPIClient",
+    "operation": "list_organizations",
+    "reason": "Covered by list_my_instances and select_instance. Preserve the existing instance-selection workflow.",
+    "sdk_package": "evo-sdk-common"
+  },
+  {
+    "client": "WorkspaceAPIClient",
+    "operation": "add_users_to_instance",
+    "reason": "Covered by add_users_to_instance. Preserve its role selection, invitation results, and permission guidance. The SDK operation also accepts different roles for each user.",
+    "sdk_package": "evo-sdk-common"
+  },
+  {
+    "client": "WorkspaceAPIClient",
+    "operation": "create_workspace",
+    "reason": "Covered by create_workspace. The SDK operation also accepts a bounding box and default coordinate system.",
+    "sdk_package": "evo-sdk-common"
+  },
+  {
+    "client": "WorkspaceAPIClient",
+    "operation": "get_workspace",
+    "reason": "Covered by get_workspace, including lookup by workspace name. The SDK operation can also read a deleted workspace.",
+    "sdk_package": "evo-sdk-common"
+  },
+  {
+    "client": "WorkspaceAPIClient",
+    "operation": "list_all_instance_users",
+    "reason": "Covered by get_users_in_instance, including paging and role names.",
+    "sdk_package": "evo-sdk-common"
+  },
+  {
+    "client": "WorkspaceAPIClient",
+    "operation": "list_all_workspaces",
+    "reason": "Covered by list_workspaces, including name and deleted filters. The SDK operation also supports ordering, offset, and creator, user, and date filters.",
+    "sdk_package": "evo-sdk-common"
+  },
+  {
+    "client": "WorkspaceAPIClient",
+    "operation": "list_instance_roles",
+    "reason": "Covered by list_roles_in_instance for the currently selected instance.",
+    "sdk_package": "evo-sdk-common"
+  },
+  {
+    "client": "WorkspaceAPIClient",
+    "operation": "remove_instance_user",
+    "reason": "Covered by remove_user_from_instance. Preserve its user identity and permission guidance.",
+    "sdk_package": "evo-sdk-common"
+  },
+  {
+    "client": "WorkspaceAPIClient",
+    "operation": "update_instance_user_roles",
+    "reason": "Covered by update_user_role_in_instance. Preserve its user identity, role selection, and permission guidance.",
+    "sdk_package": "evo-sdk-common"
+  }
+]

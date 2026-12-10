@@ -1,0 +1,6 @@
+evo-blockmodels
+evo-colormaps
+evo-compute
+evo-files
+evo-objects
+evo-sdk-common

@@ -6,6 +6,8 @@
 MCP Tools for Evo SDK operations.
 """
 
+from evo_mcp.sdk_tools import register_sdk_tools
+
 from .admin_tools import register_admin_tools
 from .compute_tools import register_compute_tools
 from .file_tools import register_file_tools
@@ -26,4 +28,5 @@ __all__ = [
     "register_object_builder_tools",
     "register_object_staging_tools",
     "register_remote_file_tools",
+    "register_sdk_tools",
 ]

@@ -12,6 +12,7 @@ Cross-platform script to configure the Evo MCP server for VS Code or Cursor.
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -347,10 +348,9 @@ def resolve_command_path(command: str, project_dir: Path) -> str:
     return command
 
 
-def start_http_server(python_exe: str, mcp_script: str, project_dir: Path) -> int | None:
+def start_http_server(uv_exe: str, launch_args: list[str], project_dir: Path) -> int | None:
     """Start Evo MCP HTTP server in the foreground and return exit code."""
-    python_command = resolve_command_path(python_exe, project_dir)
-    script_command = resolve_command_path(mcp_script, project_dir)
+    uv_command = resolve_command_path(uv_exe, project_dir)
 
     http_env = get_http_env_from_dotenv(project_dir)
     if http_env is None:
@@ -361,7 +361,7 @@ def start_http_server(python_exe: str, mcp_script: str, project_dir: Path) -> in
 
     try:
         completed = subprocess.run(
-            [python_command, script_command],
+            [uv_command, *launch_args],
             cwd=str(project_dir),
             env=env,
             check=False,
@@ -549,30 +549,25 @@ def get_config_dir(client: ClientChoice) -> Path | None:
     return get_cursor_config_dir(client.variant)
 
 
-def get_python_executable() -> str:
-    """Get the path to the currently running Python executable."""
-    return str(Path(sys.executable))
+def find_uv_executable() -> str | None:
+    """Return the uv running this script (uv sets UV), or the first uv on PATH."""
+    return os.environ.get("UV") or shutil.which("uv")
 
 
-def is_virtual_environment_active() -> bool:
-    """Return True when setup is running inside a Python virtual environment."""
-    return sys.prefix != getattr(sys, "base_prefix", sys.prefix) or bool(os.environ.get("VIRTUAL_ENV"))
-
-
-def resolve_python_executable(python_command: str) -> str | None:
-    """Resolve a Python command to an executable path and verify it is runnable."""
-    command = python_command.strip()
+def resolve_uv_executable(uv_command: str) -> str | None:
+    """Resolve a uv command to an absolute path and verify that it runs uv."""
+    command = uv_command.strip()
     if not command:
         return None
 
     if not any(sep in command for sep in ["/", "\\"]):
-        which = shutil.which(command)
-        if which:
-            command = which
+        command = shutil.which(command)
+        if not command:
+            return None
 
     try:
         completed = subprocess.run(
-            [command, "-c", "import sys; print(sys.executable)"],
+            [command, "--version"],
             check=False,
             capture_output=True,
             text=True,
@@ -580,44 +575,65 @@ def resolve_python_executable(python_command: str) -> str | None:
     except (OSError, ValueError):
         return None
 
-    if completed.returncode != 0:
+    if completed.returncode != 0 or not completed.stdout.startswith("uv "):
         return None
 
-    resolved = completed.stdout.strip().splitlines()
-    return resolved[-1] if resolved else None
+    # Keep symlinks, such as Homebrew's, so the client config survives uv upgrades.
+    return os.path.abspath(command)
 
 
-def choose_python_executable(default_python: str) -> str:
-    """Allow the user to confirm or override the Python executable for MCP config."""
-    print(f"Current Python interpreter: {default_python}")
-
-    if is_virtual_environment_active():
-        print_color("Detected active virtual environment.", Colors.GREEN)
-        if is_confirmed("Use this Python interpreter? [Y/n]: "):
-            return default_python
+def choose_uv_executable(default_uv: str | None) -> str:
+    """Allow the user to confirm or override the uv executable for MCP config."""
+    resolved_default = resolve_uv_executable(default_uv) if default_uv else None
+    if resolved_default:
+        print(f"uv executable: {resolved_default}")
+        if is_confirmed("Use this uv executable? [Y/n]: "):
+            return resolved_default
     else:
-        print_color("Warning: setup is running outside a virtual environment.", Colors.RED)
-        print("If Evo MCP dependencies are in a virtual environment, use that interpreter path.")
-        if is_confirmed("Use this interpreter anyway? [y/N]: ", default_yes=False):
-            return default_python
+        print_color("Warning: uv was not found.", Colors.RED)
+        print("Evo MCP starts through uv so that it runs with the dependency versions in uv.lock.")
+        print("Install uv from https://docs.astral.sh/uv/ or enter the path to an existing uv executable.")
 
     while True:
-        candidate = input(f"Enter Python executable path (default: {default_python}): ").strip()
-        candidate = candidate or default_python
-        resolved = resolve_python_executable(candidate)
+        prompt = (
+            f"Enter uv executable path (default: {resolved_default}): "
+            if resolved_default
+            else "Enter uv executable path: "
+        )
+        candidate = input(prompt).strip() or resolved_default or ""
+        resolved = resolve_uv_executable(candidate)
         if resolved:
             return resolved
         print_color(
-            "✗ Python executable not found or not runnable. Please try again.",
+            "✗ uv executable not found or not runnable. Please try again.",
             Colors.RED,
         )
+
+
+def build_launch_args(project_dir: Path) -> list[str]:
+    """Return uv arguments that sync the checkout's locked environment, then start Evo MCP."""
+    return [
+        "run",
+        "--locked",
+        "--project",
+        str(project_dir),
+        "python",
+        str(project_dir / "src" / "mcp_tools.py"),
+    ]
+
+
+def format_command(parts: list[str]) -> str:
+    """Format a command so it can be pasted into the current platform's shell."""
+    if platform.system() == "Windows":
+        return subprocess.list2cmdline(parts)
+    return shlex.join(parts)
 
 
 def build_config_entry(
     client: ClientChoice,
     protocol: str,
-    python_exe: str,
-    mcp_script: str,
+    uv_exe: str,
+    launch_args: list[str],
     env_values: dict[str, str],
 ) -> tuple[str, dict]:
     """Build client-specific MCP config entry and top-level key."""
@@ -628,7 +644,7 @@ def build_config_entry(
             port = env_values.get("MCP_HTTP_PORT", DEFAULT_HTTP_PORT)
             entry = {"type": "http", "url": f"http://{host}:{port}/mcp"}
         else:
-            entry = {"command": python_exe, "args": [mcp_script]}
+            entry = {"command": uv_exe, "args": launch_args}
         return top_level_key, entry
 
     top_level_key = "servers"
@@ -637,7 +653,7 @@ def build_config_entry(
         port = env_values.get("MCP_HTTP_PORT", DEFAULT_HTTP_PORT)
         entry = {"type": "http", "url": f"http://{host}:{port}/mcp"}
     else:
-        entry = {"type": "stdio", "command": python_exe, "args": [mcp_script]}
+        entry = {"type": "stdio", "command": uv_exe, "args": launch_args}
     return top_level_key, entry
 
 
@@ -665,8 +681,8 @@ def setup_mcp_config(
     print(f"Configuration file: {config_file}")
     print()
 
-    python_exe = choose_python_executable(get_python_executable())
-    mcp_script = str(project_dir / "src" / "mcp_tools.py")
+    uv_exe = choose_uv_executable(find_uv_executable())
+    launch_args = build_launch_args(project_dir)
 
     config_dir.mkdir(parents=True, exist_ok=True)
 
@@ -689,8 +705,8 @@ def setup_mcp_config(
     top_level_key, config_entry = build_config_entry(
         client,
         protocol,
-        python_exe,
-        mcp_script,
+        uv_exe,
+        launch_args,
         env_values,
     )
 
@@ -709,8 +725,8 @@ def setup_mcp_config(
         print()
         print("Configuration details:")
         print(f"  Client App: {client.display_name}")
-        print(f"  Command: {python_exe}")
-        print(f"  Script: {mcp_script}")
+        print(f"  Command: {uv_exe}")
+        print(f"  Arguments: {format_command(launch_args)}")
         print(f"  Transport Protocol: {protocol.upper()}")
         if protocol == "http":
             http_host = env_values.get("MCP_HTTP_HOST", DEFAULT_HTTP_HOST)
@@ -724,7 +740,7 @@ def setup_mcp_config(
         print("Next steps:")
         if protocol == "http" and not start_server_now:
             print("Start Evo MCP server manually:")
-            print(f"  {python_exe} {mcp_script}")
+            print(f"  {format_command([uv_exe, *launch_args])}")
 
         if client.client_type == "cursor":
             print("Restart Cursor or reload the window")
@@ -732,10 +748,10 @@ def setup_mcp_config(
             print("Restart VS Code or reload the window")
 
         print()
-        print("Note: This configuration uses the Python interpreter:")
-        print(f"  {python_exe}")
-        print("If you need to use a different Python environment, activate it")
-        print("and run this setup script again.")
+        print("Note: Each start runs uv with --locked. Before Evo MCP starts, uv installs")
+        print(f"the dependency versions in uv.lock into {project_dir / '.venv'}.")
+        print("After you update this checkout, restart your MCP client. The first start")
+        print("after an update needs network access unless uv already has the packages.")
 
         if protocol == "http" and start_server_now:
             print()
@@ -743,7 +759,7 @@ def setup_mcp_config(
                 "Starting Evo MCP HTTP server in foreground (Ctrl+C to stop)...",
                 Colors.BLUE,
             )
-            server_exit_code = start_http_server(python_exe, mcp_script, project_dir)
+            server_exit_code = start_http_server(uv_exe, launch_args, project_dir)
             if server_exit_code not in [0, 130, None]:
                 print_color(f"✗ HTTP server exited with code {server_exit_code}", Colors.RED)
     except (IOError, OSError) as e:

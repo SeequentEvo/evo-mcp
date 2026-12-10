@@ -56,3 +56,31 @@ asyncio.run(check())
         timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(("transport", "status_stream"), [("stdio", "stderr"), ("http", "stdout")])
+def test_startup_status_stays_off_stdout_in_stdio_mode(transport, status_stream, tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-c", "import mcp_tools"],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+            "PYTHONUNBUFFERED": "1",
+            "EVO_MCP_REMOTE_FILE_TRANSFER": "false",
+            "MCP_TRANSPORT": transport,
+            "CLIENT_DELEGATED_AUTH": "false",
+            "MCP_TOOL_FILTER": "all",
+            "MCP_TOOL_STRATEGY": "tool-search",
+            "EVO_MCP_STATE_DIR": str(tmp_path),
+            "EVO_MCP_CACHE_DIR": str(tmp_path / "cache"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    output = {"stdout": result.stdout, "stderr": result.stderr}
+    assert "Tool exposure strategy: tool-search" in output[status_stream]
+    assert "Registering prompt for all tool types." in output[status_stream]
+    if transport == "stdio":
+        assert result.stdout == ""
