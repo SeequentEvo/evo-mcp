@@ -7,10 +7,12 @@ requires-python = ">=3.11.5"
 dependencies = [
     "fastmcp>=4,<5",
     "google-adk==2.14.1",
-    "evo-files>=0.2.4",
-    "evo-compute>=0.1.1",
-    "evo-objects>=0.7.0",
-    "evo-sdk-common>=0.6.0",
+    "evo-files==0.3.1",
+    "evo-compute==0.2.0",
+    "evo-objects==0.12.1",
+    "evo-blockmodels==0.11.1",
+    "evo-colormaps==0.1.1",
+    "evo-sdk-common==0.7.1",
     "evo-schemas>=2025.9.2",
     "evo-widgets>=0.2.0",
     "aiohttp>=3.14.4",
@@ -24,6 +26,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "packaging>=24.0",
     "pytest",
     "pytest-asyncio",
     "pre-commit>=4",

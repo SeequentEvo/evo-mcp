@@ -27,6 +27,7 @@ passed directly to the MCP server as input parameters.
 
 import logging
 import os
+import sys
 from pathlib import Path
 
 from fastmcp import FastMCP
@@ -51,8 +52,9 @@ from evo_mcp.tools import (
     register_object_builder_tools,
     register_object_staging_tools,
     register_remote_file_tools,
+    register_sdk_tools,
 )
-from evo_mcp.tools.remote_file_tools import FILE_TRANSFER_INSTRUCTIONS, register_remote_input_tools
+from evo_mcp.tools.remote_file_tools import FILE_TRANSFER_INSTRUCTIONS, get_public_base_url, register_remote_input_tools
 
 logger = logging.getLogger(__name__)
 OBJECTS_REFERENCE_UNAVAILABLE = "Objects reference information is currently unavailable."
@@ -64,6 +66,12 @@ VALID_TRANSPORTS = ["stdio", "http"]
 if TRANSPORT not in VALID_TRANSPORTS:
     logging.warning("Invalid MCP_TRANSPORT '%s', defaulting to 'stdio'", TRANSPORT)
     TRANSPORT = "stdio"
+
+
+def print_status(message: str) -> None:
+    """Print a startup message. In STDIO mode, stdout carries MCP messages, so use stderr."""
+    print(message, file=sys.stderr if TRANSPORT == "stdio" else sys.stdout, flush=True)
+
 
 # Get HTTP configuration if using HTTP transport
 HTTP_HOST = os.getenv("MCP_HTTP_HOST", "localhost")
@@ -150,7 +158,7 @@ if CLIENT_DELEGATED_AUTH:
 
 # MCP_PUBLIC_BASE_URL supports reverse proxy / TLS deployments where the
 # bind address differs from the public URL clients use for OAuth callbacks.
-public_base_url = os.getenv("MCP_PUBLIC_BASE_URL", f"http://{HTTP_HOST}:{HTTP_PORT}")
+public_base_url = get_public_base_url()
 auth_provider = create_auth_provider(public_base_url) if CLIENT_DELEGATED_AUTH else None
 mcp = FastMCP(
     server_name,
@@ -219,17 +227,20 @@ if TOOL_FILTER in ["all", "data"]:  #  "data_agent"
     register_object_builder_tools(mcp)
     (register_remote_file_tools if REMOTE_FILE_TRANSFER else register_file_tools)(mcp)
     if TOOL_FILTER == "data":
-        print("Evo MCP Server configured for Data Agent")
+        print_status("Evo MCP Server configured for Data Agent")
     else:
-        print("Evo MCP Server configured - Data tools enabled")
+        print_status("Evo MCP Server configured - Data tools enabled")
 
 if TOOL_FILTER in ["all", "compute"]:
     register_compute_tools(mcp)
     register_object_staging_tools(mcp)
     if TOOL_FILTER == "compute":
-        print("Evo MCP Server configured for Compute Agent")
+        print_status("Evo MCP Server configured for Compute Agent")
     else:
-        print("Evo MCP Server configured - Compute tools enabled")
+        print_status("Evo MCP Server configured - Compute tools enabled")
+
+
+register_sdk_tools(mcp, TOOL_FILTER)
 
 
 # =============================================================================
@@ -271,7 +282,7 @@ applied_strategy = apply_strategy(
     search_engine=SEARCH_ENGINE,
     always_visible=[*BOOTSTRAP_TOOLS, *(["create_session", "end_session"] if CLIENT_DELEGATED_AUTH else [])],
 )
-print(f"Tool exposure strategy: {applied_strategy.value}")
+print_status(f"Tool exposure strategy: {applied_strategy.value}")
 
 
 @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
@@ -300,7 +311,7 @@ def get_objects_reference() -> str:
 # =============================================================================
 
 if TOOL_FILTER == "all":
-    print("Registering prompt for all tool types.")
+    print_status("Registering prompt for all tool types.")
 
     @mcp.prompt(name="all_prompt")
     def all_prompt() -> str:

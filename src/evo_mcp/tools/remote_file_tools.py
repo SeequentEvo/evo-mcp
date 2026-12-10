@@ -4,6 +4,7 @@
 
 """Hosted file tools using binary HTTP transfers, not model-carried file content."""
 
+import os
 from uuid import UUID
 
 from evo_mcp.context import get_evo_context
@@ -41,6 +42,13 @@ Hosted file input/output:
   merely because a URL was prepared. Local examples in prompts refer to client
   paths: in hosted CSV tool calls, replace them with uploaded `file_ref` values.
 """
+
+
+def get_public_base_url() -> str:
+    """Resolve the server URL used by OAuth callbacks and file uploads."""
+    host = os.getenv("MCP_HTTP_HOST", "localhost")
+    port = int(os.getenv("MCP_HTTP_PORT", "5000"))
+    return os.getenv("MCP_PUBLIC_BASE_URL", f"http://{host}:{port}")
 
 
 def register_remote_input_tools(mcp, public_base_url: str) -> None:

@@ -191,11 +191,16 @@ def test_tool_validation_schemas_accept_ellipsoid_ranges_alias_and_optional_rota
     }
     assert run_validator.is_valid({"workspace_id": WORKSPACE_ID, "scenarios": [base_scenario]})
 
-    serialization_ellipsoid = KrigingBuildParams.model_json_schema(mode="serialization")["$defs"]["SearchNeighborhood"][
-        "properties"
-    ]["ellipsoid"]
-    assert serialization_ellipsoid["required"] == ["ellipsoid_ranges", "rotation"]
+    serialization_schema = KrigingBuildParams.model_json_schema(mode="serialization")
+    serialization_ellipsoid = serialization_schema["$defs"]["SearchNeighborhood"]["properties"]["ellipsoid"]
+    if "$ref" in serialization_ellipsoid:
+        serialization_ellipsoid = serialization_schema["$defs"][serialization_ellipsoid["$ref"].rsplit("/", 1)[1]]
+    assert serialization_ellipsoid["required"] == ["ellipsoid_ranges"]
+    assert "rotation" in serialization_ellipsoid["properties"]
     assert "ranges" not in serialization_ellipsoid["properties"]
+    payload = KrigingBuildParams(**kriging_build_inputs).model_dump(mode="json", by_alias=True, exclude_none=True)
+    jsonschema.Draft202012Validator(serialization_schema).validate(payload)
+    assert payload["neighborhood"]["ellipsoid"]["rotation"] == {"dip_azimuth": 0, "dip": 0, "pitch": 0}
 
 
 @pytest.mark.parametrize("include_canonical", [False, True])

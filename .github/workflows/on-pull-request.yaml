@@ -7,6 +7,30 @@ on:
   pull_request:
 
 jobs:
+  sdk-catalogue:
+    name: SDK catalogue coverage
+    runs-on: ubuntu-latest
+
+    env:
+      PYTHONPATH: src
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read tool versions
+        id: versions
+        run: |
+          echo "uv=$(cat UV_VERSION)" >> "$GITHUB_OUTPUT"
+          echo "python=$(cat .python-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ steps.versions.outputs.uv }}
+          python-version: ${{ steps.versions.outputs.python }}
+
+      - name: Check SDK catalogue coverage and drift
+        run: uv run --locked --extra dev python scripts/generate_sdk_catalogue.py --check
+
   run-tests:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest

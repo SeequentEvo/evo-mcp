@@ -21,6 +21,7 @@
   - [VS Code](#vs-code)
   - [Cursor](#cursor)
   - [Additional tips](#additional-tips)
+  - [Update Evo MCP](#update-evo-mcp)
 - [Advanced](#advanced)
   - [Testing with FastMCP CLI](#testing-with-fastmcp-cli)
   - [Testing with a Google ADK agent](#testing-with-a-google-adk-agent)
@@ -101,7 +102,7 @@ flowchart LR
 ## Getting started
 
 ### Prerequisites
-- Python 3.11+
+- [uv](https://docs.astral.sh/uv/) and Python 3.11+, or Docker Compose
 - Access to Seequent Evo (https://evo.seequent.com)
 
 ### Quick Start with Docker
@@ -113,19 +114,7 @@ flowchart LR
    cp .env.example .env
    ```
    Then fill in your auth and deployment settings in [Configure your environment](#5-configure-your-environment); `.env.example` shows the available options.
-2. Start the server from the published image:
-  ```bash
-   docker run --rm \
-   --env-file .env \
-   -e MCP_TRANSPORT=http \
-   -e CLIENT_DELEGATED_AUTH=true \
-   -e MCP_HTTP_HOST=0.0.0.0 \
-   -e MCP_HTTP_PORT=5000 \
-   -e MCP_PUBLIC_BASE_URL=http://localhost:5001 \
-   -p 5001:5000 \
-   ghcr.io/seequentevo/evo-mcp:latest
-   ```
-  Or to build from source and start with Docker Compose:
+2. Build and start the server from this checkout:
    ```bash
    docker compose up --build
    ```
@@ -148,9 +137,7 @@ cd <path-to-this-repository>
 
 #### 3. Create a Python environment
 
-<strong>Option 1: Using `uv` (recommended)</strong>
-
-The Python package manager `uv` makes it easy to set up your Python environment. Visit the [uv website](https://docs.astral.sh/uv/) to learn more.
+Use uv to install the project's locked dependencies.
 
 ##### a. Install `uv` (if not already installed)
 
@@ -168,56 +155,13 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 ##### b. Create the Python environment including dependencies
 ```bash
-uv sync
+uv sync --locked
 ```
 
-<strong>Option 2: Using `pip` and `pyenv`</strong>
-
-If you prefer using `pip` and `pyenv` to manage your Python environment:
-
-##### a. Install `pyenv` (if not already installed)
-   - **Windows**: Use [pyenv-win](https://github.com/pyenv-win/pyenv-win#installation)
-   - **macOS**: `brew install pyenv`
-   - **Linux**: Follow [pyenv installation guide](https://github.com/pyenv/pyenv#installation)
-
-
-##### b. Install Python 3.11+
-   ```bash
-   pyenv install 3.11
-   pyenv local 3.11
-   ```
-
-##### c. Create a virtual environment
+To include the development tools as well:
 
 ```bash
-python -m venv .venv
-```
-
-##### d. Activate the virtual environment
-
-##### Windows
-```powershell
-.venv\Scripts\activate
-```
-
-##### macOS and Linux
-
-```bash
-source .venv/bin/activate
-```
-
-##### e. Install dependencies
-
-Install essential runtime dependencies:
-
-```bash
-pip install -e .
-```
-
-Install dev dependencies along with the essential runtime dependencies:
-
-```bash
-pip install -e '.[dev]'
+uv sync --locked --extra dev
 ```
 
 #### 4. Choose an MCP transport mode (optional)
@@ -411,15 +355,11 @@ NOTE: Both of these apps can be installed and used independently.
 
 Run the supplied Python script to add the required settings. The script will ask you a series of questions in the console.
 
-**If you set up Python with `uv`:**
 ```bash
 uv run python scripts/setup_mcp.py
 ```
 
-**If you set up Python with `pip`:**
-```bash
-python scripts/setup_mcp.py
-```
+The settings start Evo MCP through uv. See [Update Evo MCP](#update-evo-mcp) for what happens at each start.
 
 **Manual method**
 1. Copy the settings found in `templates/vscode-stdio-config.json`.
@@ -428,7 +368,7 @@ python scripts/setup_mcp.py
 2. Open the **Command Palette** (press `Cmd+Shift+P` on macOS / `Ctrl+Shift+P` on Windows/Linux).
 3. Search for "mcp". Select **MCP: Open User Configuration** to update the user settings.
   ![VS Code Command Palette](images/vscode-command-palette.png)
-4. Paste the settings you copied from the template, update the paths to match your local installation, and save the file. NOTE: The JSON template shows Windows file paths but the screenshot below shows macOS file paths. Follow the conventions that suit your operating system. 
+4. Paste the settings, update the paths, and save the file. For STDIO only, set `command` to uv's full path (`which uv` on macOS/Linux or `(Get-Command uv).Source` in PowerShell), and replace each `c:\Dev\evo-mcp` with this repository's path. HTTP settings only need the server URL.
   ![VS Code MCP Settings](images/vscode-settings.png)
 5. The MCP server will start automatically when accessed by Copilot.
 
@@ -459,15 +399,11 @@ NOTE: Cursor requires a paid subscription to use MCP features.
 
 Run the supplied Python script to add the required settings. The script will ask you a series of questions in the console.
 
-**If you set up Python with `uv`:**
 ```bash
 uv run python scripts/setup_mcp.py
 ```
 
-**If you set up Python with `pip`:**
-```bash
-python scripts/setup_mcp.py
-```
+The settings start Evo MCP through uv. See [Update Evo MCP](#update-evo-mcp) for what happens at each start.
 
 #### Manual method
 1. Copy the settings found in `templates/cursor-stdio-config.json`.
@@ -481,7 +417,7 @@ python scripts/setup_mcp.py
 
     ![Cursor MCP Add New Settings](images/cursor-mcp-add-new.png)
 
-5. Paste the settings you copied from the template, update the paths to match your local installation, and save the file. NOTE: The JSON template shows Windows file paths but the screenshot below shows macOS file paths. Follow the conventions that suit your operating system. 
+5. Paste the settings, update the paths, and save the file. For STDIO only, set `command` to uv's full path (`which uv` on macOS/Linux or `(Get-Command uv).Source` in PowerShell), and replace each `c:\Dev\evo-mcp` with this repository's path. HTTP settings only need the server URL.
   ![Cursor MCP Settings](images/cursor-settings.png)
 6. The MCP server will start automatically when accessed by Cursor AI.
 
@@ -505,6 +441,15 @@ To verify that the Evo MCP server is correctly configured in Cursor:
 - **`invalid_token` errors in delegated mode**: If you see `"error": "invalid_token"` after the server times out waiting for authentication, the client likely holds stale tokens from a previous registration. **Resolution:** Clear your MCP client's saved tokens/credentials for this server and reconnect — the client will re-register via DCR and obtain fresh tokens. Also verify that the redirect URI registered in your IMS application matches `{MCP_PUBLIC_BASE_URL}/signin-callback` (or your custom `OIDCPROXY_REDIRECT_PATH`). Another possible cause is the Oauth provider is temporarily unavailable or there is a network issue. If the problem persists, check  [Bentley Status Page](https://status.bentley.com/) for more details or contact support.
 - **Reload after changes**: If you edit settings or `.env` values, reload the window so the client picks up the new config.
 
+### Update Evo MCP
+
+1. Update this checkout, for example with `git pull`.
+2. Restart your MCP client or reload its window.
+
+If your STDIO settings run `.venv` Python directly, run `uv run python scripts/setup_mcp.py` once to migrate them to uv. Before working offline, run `uv sync --locked` to download the required dependencies.
+
+For Docker, rebuild from the updated checkout with `docker compose up --build`.
+
 ---
 
 ## Advanced
@@ -525,22 +470,20 @@ MCP_HTTP_PORT=5000
 
 If you ran `setup_mcp.py`, selected `HTTP`, and chose to start now, the script starts the server in the current terminal so you can see live logs.
 
-Otherwise, start it manually:
+Otherwise, start it manually from the repository root:
 ```bash
-python src/mcp_tools.py
+uv run --locked python src/mcp_tools.py
 ```
 
 The server will start listening on `http://localhost:5000/mcp`.
 
 **Access tools using FastMCP CLI:**
 
-If you installed with `uv`, run these commands as `uv run fastmcp ...`. If you installed into an active virtual environment with `pip install -e .`, run `fastmcp ...` directly instead.
+Run these commands from the repository root with `uv run fastmcp ...`.
 
 For simple arguments, prefer `key=value` parameters; use `--input-json` for more complex or nested inputs.
 
 ```bash
-# Use either `uv run fastmcp ...` or `fastmcp ...`, depending on your installation method.
-
 # 1) List available tools on the server
 uv run fastmcp list http://localhost:5000/mcp --transport http
 
@@ -586,8 +529,10 @@ MCP_TOOL_FILTER=all
 **Run**
   ```powershell
   cd src\agents
-  adk web
+  uv run --locked adk web
   ```
+
+The agent starts Evo MCP with the `python` from this repository's `.venv`, which `uv run` puts first on `PATH`.
 
 Browse to http://localhost:8000 to interact with the agent.
 
@@ -598,6 +543,11 @@ To add new MCP tools:
 2. Decorate with `@mcp.tool()` decorator
 3. Tools are auto-registered based on their module (general/admin/data) on server startup
 4. Test using VS Code integration or the ADK agent
+
+SDK-owner-selected operations can also be generated into the reviewed
+[SDK tool catalogue](docs/sdk-catalogue.md). That guide covers supported types,
+operation exclusions, manual SDK updates, and the daily release sync with the
+owner setup needed to activate it.
 
 ### Testing
 

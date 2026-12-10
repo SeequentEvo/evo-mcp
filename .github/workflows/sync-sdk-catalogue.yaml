@@ -1,0 +1,139 @@
+name: Sync released SDK catalogue
+
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: sdk-catalogue-sync
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prepared: ${{ steps.prepare.outputs.prepared }}
+
+    env:
+      PYTHONPATH: src
+      UV_DEFAULT_INDEX: https://pypi.org/simple
+      UV_NO_CONFIG: "true"
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Read tool versions
+        id: versions
+        run: |
+          echo "uv=$(cat UV_VERSION)" >> "$GITHUB_OUTPUT"
+          echo "python=$(cat .python-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ steps.versions.outputs.uv }}
+          python-version: ${{ steps.versions.outputs.python }}
+
+      - name: Verify published releases and update dependencies
+        id: prepare
+        run: |
+          uv run --locked --extra dev python scripts/sync_sdk_catalogue.py prepare \
+            --repo "$GH_REPO" --report "$RUNNER_TEMP/sdk-update.json" \
+            --output "$GITHUB_OUTPUT" | tee "$RUNNER_TEMP/sdk-prepare-result.txt"
+          cat "$RUNNER_TEMP/sdk-prepare-result.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Regenerate proposed catalogue and exceptions
+        if: steps.prepare.outputs.prepared == 'true'
+        run: |
+          uv run --locked --extra dev python scripts/generate_sdk_catalogue.py \
+            --update --propose-exclusions --report "$RUNNER_TEMP/sdk-catalogue-report.json"
+          uv run --locked --extra dev python scripts/generate_sdk_catalogue.py --check
+
+      - name: Check compatibility with the released SDKs
+        if: steps.prepare.outputs.prepared == 'true'
+        run: uv run --locked --extra dev pytest -q | tee "$RUNNER_TEMP/sdk-tests.txt"
+
+      - name: Export proposed data
+        if: steps.prepare.outputs.prepared == 'true'
+        run: |
+          uv run --locked --extra dev python scripts/sync_sdk_catalogue.py bundle \
+            --update-report "$RUNNER_TEMP/sdk-update.json" \
+            --catalogue-report "$RUNNER_TEMP/sdk-catalogue-report.json" \
+            --destination "$RUNNER_TEMP/sdk-bundle.json"
+
+      - name: Upload proposed data
+        if: steps.prepare.outputs.prepared == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdk-update-bundle
+          path: ${{ runner.temp }}/sdk-bundle.json
+          if-no-files-found: error
+
+      - name: Report a blocked update
+        if: failure()
+        run: |
+          echo "SDK update failed. Review this run's logs and sdk-catalogue-report artifact, fix the release or MCP incompatibility, then rerun. No successful update is implied." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve release and generation reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdk-catalogue-report
+          path: |
+            ${{ runner.temp }}/sdk-update.json
+            ${{ runner.temp }}/sdk-prepare-result.txt
+            ${{ runner.temp }}/sdk-catalogue-report.json
+            ${{ runner.temp }}/sdk-tests.txt
+
+  publish:
+    needs: generate
+    if: needs.generate.outputs.prepared == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk-update-bundle
+          path: ${{ runner.temp }}/sdk-update-bundle
+
+      - name: Validate data and open the signed review PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python -I scripts/sync_sdk_catalogue.py publish-bundle \
+            --repo "$GH_REPO" --bundle "$RUNNER_TEMP/sdk-update-bundle/sdk-bundle.json" \
+            --run-number "$GITHUB_RUN_NUMBER" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            | tee "$RUNNER_TEMP/sdk-sync-result.txt"
+          cat "$RUNNER_TEMP/sdk-sync-result.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report a blocked publication
+        if: failure()
+        run: |
+          echo "SDK publication failed. Inspect the logs and any branch created before the failure, then rerun after resolving the cause. No successful PR is implied." >> "$GITHUB_STEP_SUMMARY"

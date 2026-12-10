@@ -1,8 +1,8 @@
 {
 	"mcpServers": {
 		"evo-mcp": {
-			"command": "c:\\Dev\\evo-mcp\\.venv\\Scripts\\python.exe",
-			"args": ["c:\\Dev\\evo-mcp\\src\\mcp_tools.py"]
+			"command": "C:\\Users\\<username>\\.local\\bin\\uv.exe",
+			"args": ["run", "--locked", "--project", "c:\\Dev\\evo-mcp", "python", "c:\\Dev\\evo-mcp\\src\\mcp_tools.py"]
 		}
 	}
 }
