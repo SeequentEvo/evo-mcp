@@ -6,6 +6,7 @@
 
 from typing import Annotated, Any
 
+from evo.compute.tasks.geostatistics.conditioned_simulator import ConSimParameters
 from evo.compute.tasks.geostatistics.idw import IDWParameters
 from evo.compute.tasks.geostatistics.knn import KNNParameters
 from evo.compute.tasks.geostatistics.kriging import KrigingParameters
@@ -13,12 +14,19 @@ from fastmcp import Context
 from pydantic import Field
 
 from evo_mcp.utils.compute_helpers import (
+    build_consim_parameters,
     build_idw_parameters,
     build_knn_parameters,
     build_kriging_parameters,
     run_scenarios,
 )
-from evo_mcp.utils.compute_params import FromBuildOutput, IDWBuildParams, KNNBuildParams, KrigingBuildParams
+from evo_mcp.utils.compute_params import (
+    ConSimBuildParams,
+    FromBuildOutput,
+    IDWBuildParams,
+    KNNBuildParams,
+    KrigingBuildParams,
+)
 
 
 def register_compute_tools(mcp) -> None:
@@ -67,6 +75,18 @@ def register_compute_tools(mcp) -> None:
         return await build_knn_parameters(workspace_id, params)
 
     @mcp.tool()
+    async def consim_build_parameters(workspace_id: str, params: ConSimBuildParams) -> dict[str, Any]:
+        """Build conditional simulation (ConSim) parameters for consim_run.
+
+        Resolve the published conditioning samples, target 3D grid, and variogram.
+        Configure conditioning, normal-score transformation, turning bands, and
+        optional quantiles/cutoff statistics and validation. Keep
+        number_of_simulations_to_save at or below number_of_simulations. Returns
+        inspectable JSON; does not execute simulation or publish local staged edits.
+        """
+        return await build_consim_parameters(workspace_id, params)
+
+    @mcp.tool()
     async def knn_run(
         workspace_id: str,
         scenarios: Annotated[list[Annotated[KNNParameters, FromBuildOutput]], Field(min_length=1)],
@@ -93,6 +113,22 @@ def register_compute_tools(mcp) -> None:
         target attribute. Estimates create or update attributes on the
         published target objects. Returns output references and viewer links
         in input order, with progress reported while running.
+        """
+        return await run_scenarios(workspace_id, scenarios, ctx)
+
+    @mcp.tool()
+    async def consim_run(
+        workspace_id: str, scenarios: Annotated[list[ConSimParameters], Field(min_length=1)], ctx: Context
+    ) -> dict[str, Any]:
+        """Run conditional simulation (ConSim) scenarios in parallel on Evo.
+
+        Accept configurations from consim_build_parameters. Give each scenario
+        its own target grid. Evo performs the normal-score transform,
+        conditioning and turning-bands simulation, back-transform, and requested
+        statistics/reporting. Writes published target grids and returns
+        ensemble/statistic references, not realization values. Simulation count,
+        grid size, lines, and discretization affect runtime and storage.
+        Progress is reported until completion.
         """
         return await run_scenarios(workspace_id, scenarios, ctx)
 

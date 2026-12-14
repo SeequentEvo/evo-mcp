@@ -14,6 +14,7 @@ import jsonschema
 import pytest
 from evo.compute.client import JobClient
 from evo.compute.tasks import common as compute_common
+from evo.compute.tasks.geostatistics.conditioned_simulator import ConSimParameters
 from evo.compute.tasks.geostatistics.idw import IDWParameters
 from evo.compute.tasks.geostatistics.knn import KNNParameters
 from evo.compute.tasks.geostatistics.kriging import KrigingParameters
@@ -24,7 +25,7 @@ from fastmcp.exceptions import ValidationError as InvalidArguments
 
 from evo_mcp.tools.compute_tools import register_compute_tools
 from evo_mcp.utils import compute_helpers
-from evo_mcp.utils.compute_params import IDWBuildParams, KNNBuildParams, KrigingBuildParams
+from evo_mcp.utils.compute_params import ConSimBuildParams, IDWBuildParams, KNNBuildParams, KrigingBuildParams
 from evo_mcp.utils.tool_support import MCPFeedback
 
 HUB_URL = "https://api.test.evo.seequent.net"
@@ -36,6 +37,7 @@ SOURCE_ID = "00000000-0000-0000-0000-000000000002"
 VARIOGRAM_ID = "00000000-0000-0000-0000-000000000003"
 SCHEMA_ID = "/objects/regular-3d-grid/1.0.0/regular-3d-grid.schema.json"
 ESTIMATION_TOOLS = ["kriging", "idw", "knn"]
+ALL_TOOLS = [*ESTIMATION_TOOLS, "consim"]
 ROTATION = {"dip_azimuth": 45.0, "dip": 30.0, "pitch": 10.0}
 needs_evo_compute_0_3 = pytest.mark.skipif(
     not hasattr(compute_common, "TaskParameters"), reason="SDK checks arrive in evo-compute 0.3.0"
@@ -80,7 +82,24 @@ def fake_object(cls: type, object_id: str, schema_path: str = "attributes", *att
     return obj
 
 
+def result_attribute(name: str) -> dict[str, str]:
+    return {"reference": f"cell_attributes[?name=='{name}']", "name": name}
+
+
 def job_result(parameters: dict[str, Any]) -> dict[str, Any]:
+    if "target_object" in parameters:
+        return {
+            "target": {
+                "reference": parameters["target_object"],
+                "name": "Simulation grid",
+                "schema_id": SCHEMA_ID,
+                "summary_attributes": {name: result_attribute(name) for name in ("mean", "variance", "min", "max")},
+                "simulations": result_attribute("realizations"),
+            },
+            "validation_summary": {"reference_mean": 1.0, "mean": 1.01},
+            "validation_report": {"reference": "https://example.test/report.pdf", "name": "Validation report"},
+            "links": {"dashboard": "https://example.test/dashboard"},
+        }
     target = parameters["target"]
     name = target["attribute"].get("name", "estimate")
     return {
@@ -89,7 +108,7 @@ def job_result(parameters: dict[str, Any]) -> dict[str, Any]:
             "reference": target["object"],
             "name": "Target grid",
             "schema_id": SCHEMA_ID,
-            "attribute": {"reference": f"cell_attributes[?name=='{name}']", "name": name},
+            "attribute": result_attribute(name),
         },
     }
 
@@ -125,7 +144,6 @@ def compute(monkeypatch):
 def build_inputs(tool: str, **overrides: Any) -> dict[str, Any]:
     inputs = {
         "target_object_id": TARGET_ID,
-        "target_attribute": "estimate",
         "point_set_object_id": SOURCE_ID,
         "point_set_attribute": "grade",
         "neighborhood": {
@@ -133,7 +151,9 @@ def build_inputs(tool: str, **overrides: Any) -> dict[str, Any]:
             "max_samples": 20,
         },
     }
-    if tool == "kriging":
+    if tool != "consim":
+        inputs["target_attribute"] = "estimate"
+    if tool in ("kriging", "consim"):
         inputs["variogram_object_id"] = VARIOGRAM_ID
     return {**inputs, **overrides}
 
@@ -193,10 +213,11 @@ async def test_run_submits_the_built_payload_unchanged(compute, tool):
 
 @needs_evo_compute_0_3
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+@pytest.mark.parametrize("tool", ALL_TOOLS)
 async def test_run_schema_accepts_the_built_payload(compute, tool):
     target_filter = {"where": {"attribute": "domain", "operator": "in", "values": ["ore"]}}
-    built = await build(compute, tool, build_inputs(tool, target_filter=target_filter))
+    filter_field = "filter" if tool == "consim" else "target_filter"
+    built = await build(compute, tool, build_inputs(tool, **{filter_field: target_filter}))
     schemas = {item.name: item.parameters for item in await compute.server.list_tools()}
 
     validator = jsonschema.Draft202012Validator(schemas[f"{tool}_run"])
@@ -254,6 +275,11 @@ async def test_kriging_build_accepts_legacy_search_and_method_names(compute):
         (KrigingBuildParams, KrigingParameters, {"source", "target", "variogram"}),
         (IDWBuildParams, IDWParameters, {"source", "target"}),
         (KNNBuildParams, KNNParameters, {"source", "target"}),
+        (
+            ConSimBuildParams,
+            ConSimParameters,
+            {"source_object", "source_attribute", "target_object", "variogram_model"},
+        ),
     ],
 )
 def test_build_inputs_offer_every_sdk_option(build_params, sdk_model, objects):
@@ -376,7 +402,7 @@ async def test_run_rejects_scenarios_writing_the_same_attribute(compute, tool):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+@pytest.mark.parametrize("tool", ALL_TOOLS)
 @pytest.mark.parametrize(
     ("path", "value"),
     [pytest.param(("unexpected",), 1, marks=needs_evo_compute_0_3), (("neighborhood", "max_samples"), 0)],
@@ -394,7 +420,7 @@ async def test_run_validates_payloads_with_the_sdk_models(compute, tool, path, v
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+@pytest.mark.parametrize("tool", ALL_TOOLS)
 async def test_run_requires_a_scenario(compute, tool):
     with pytest.raises(InvalidArguments):
         await run(compute, tool, [])
@@ -412,13 +438,97 @@ async def test_run_returns_results_in_scenario_order(compute, tool):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool", ESTIMATION_TOOLS)
+@pytest.mark.parametrize("tool", ALL_TOOLS)
 async def test_run_reports_compute_errors(compute, tool):
     built = await build(compute, tool, build_inputs(tool))
     compute.submit.side_effect = RuntimeError("Compute service unavailable")
 
     with pytest.raises(ToolError, match="Compute service unavailable"):
         await run(compute, tool, [built])
+
+
+@needs_evo_compute_0_3
+@pytest.mark.asyncio
+async def test_consim_run_submits_the_built_payload_unchanged(compute):
+    compute.objects[SOURCE_ID].attributes.add("declust_wt")
+    inputs = build_inputs(
+        "consim",
+        number_of_simulations=4,
+        number_of_simulations_to_save=2,
+        location_wise_quantiles=[0.1, 0.5, 0.9],
+        perform_validation=True,
+        report_context={"title": "Simulation", "details": [{"label": "Data", "value": "Samples"}]},
+        source_filter={"where": {"attribute": "grade", "operator": "greater_than", "threshold": 0}},
+        filter={"where": {"attribute": "domain", "operator": "in", "values": ["ore"]}},
+        distribution={"weights_attribute": "declust_wt", "tail_extrapolation": {"upper": {"power": 0.5, "max": 10}}},
+    )
+
+    built = await build(compute, "consim", inputs)
+    assert built["source_attribute"] == "locations.attributes[?key=='grade-key']"
+    assert built["source_filter"]["where"]["attribute"] == "locations.attributes[?key=='grade-key']"
+    assert built["filter"]["where"]["attribute"] == "cell_attributes[?key=='domain-key']"
+    assert built["distribution"]["weights"] == "locations.attributes[?key=='declust_wt-key']"
+    assert built["number_of_simulations_to_save"] == 2
+
+    result = await run(compute, "consim", [deepcopy(built)])
+
+    request = compute.submit.call_args.kwargs
+    assert request["parameters"] == built
+    assert request["task"] == "consim"
+    output = result["results"][0]
+    assert output["target"]["summary_attributes"]["mean"]["name"] == "mean"
+    assert output["target"]["simulations"]["name"] == "realizations"
+    assert output["target"]["locator"]["object_id"] == TARGET_ID
+    assert output["validation_summary"] == {"reference_mean": 1.0, "mean": 1.01}
+    assert output["validation_report"]["reference"] == "https://example.test/report.pdf"
+    assert output["presentation"]["dashboard_url"] == "https://example.test/dashboard"
+
+
+@needs_evo_compute_0_3
+@pytest.mark.asyncio
+async def test_consim_build_leaves_unset_options_to_sdk_defaults(compute):
+    built = await build(compute, "consim", build_inputs("consim", number_of_simulations=3))
+
+    assert built["number_of_simulations_to_save"] == 3
+    assert built["number_of_lines"] == 500
+    assert built["kriging_method"] == "simple"
+
+
+@needs_evo_compute_0_3
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ({"distribution": {"weights_attribute": "missing"}}, "'missing' does not exist"),
+        ({"target_object_id": SOURCE_ID}, "Regular3DGrid"),
+        ({"variogram_object_id": TARGET_ID}, "Variogram"),
+    ],
+)
+async def test_consim_build_reports_sdk_validation_errors(compute, change, error):
+    with pytest.raises(ToolError, match=error):
+        await build(compute, "consim", build_inputs("consim", **change))
+    compute.submit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["source_object", "target_object", "variogram_model"])
+async def test_consim_run_rejects_objects_outside_the_workspace(compute, field):
+    built = await build(compute, "consim", build_inputs("consim"))
+    built[field] = built[field].replace(WORKSPACE_ID, OTHER_WORKSPACE_ID)
+
+    with pytest.raises(ToolError, match="outside workspace"):
+        await run(compute, "consim", [built])
+    compute.submit.assert_not_awaited()
+
+
+@needs_evo_compute_0_3
+@pytest.mark.asyncio
+async def test_consim_run_rejects_two_simulations_on_the_same_grid(compute):
+    built = await build(compute, "consim", build_inputs("consim"))
+
+    with pytest.raises(ToolError, match="Output collision"):
+        await run(compute, "consim", [built, {**built, "random_seed": 456}])
+    compute.submit.assert_not_awaited()
 
 
 @pytest.mark.asyncio

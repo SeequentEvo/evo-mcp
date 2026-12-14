@@ -11,6 +11,7 @@ from uuid import UUID
 
 from evo.common import StaticContext
 from evo.compute.tasks import run as run_compute
+from evo.compute.tasks.geostatistics.conditioned_simulator import ConSimParameters
 from evo.compute.tasks.geostatistics.idw import IDWParameters
 from evo.compute.tasks.geostatistics.knn import KNNParameters
 from evo.compute.tasks.geostatistics.kriging import KrigingParameters
@@ -21,10 +22,10 @@ from fastmcp import Context
 from pydantic import BaseModel
 
 from evo_mcp.context import get_evo_context
-from evo_mcp.utils.compute_params import IDWBuildParams, KNNBuildParams, KrigingBuildParams
+from evo_mcp.utils.compute_params import ConSimBuildParams, IDWBuildParams, KNNBuildParams, KrigingBuildParams
 from evo_mcp.utils.tool_support import MCPFeedback, build_links_from_metadata, get_workspace_environment
 
-_REFERENCE_FIELDS = ("variogram",)
+_REFERENCE_FIELDS = ("variogram", "source_object", "target_object", "variogram_model")
 
 
 async def _workspace(workspace_id: str) -> tuple[Any, StaticContext]:
@@ -84,6 +85,28 @@ async def build_knn_parameters(workspace_id: str, params: KNNBuildParams) -> dic
     return _estimation_payload(KNNParameters, params, source, target)
 
 
+async def build_consim_parameters(workspace_id: str, params: ConSimBuildParams) -> dict[str, Any]:
+    """Resolve published objects and return the ConSim payload the SDK would submit."""
+    source, target, variogram = await _load_objects(
+        workspace_id, params.point_set_object_id, params.target_object_id, params.variogram_object_id
+    )
+    settings = _settings(params, ConSimParameters)
+    if (distribution := params.distribution) is not None:
+        weights = distribution.weights_attribute
+        settings["distribution"] = {
+            "weights": None if weights is None else source.attributes[weights],
+            "tail_extrapolation": distribution.tail_extrapolation,
+        }
+    parameters = ConSimParameters(
+        source_object=source,
+        source_attribute=source.attributes[params.point_set_attribute],
+        target_object=target,
+        variogram_model=variogram,
+        **settings,
+    )
+    return _payload(parameters)
+
+
 def _object_references(scenario: BaseModel) -> list[str]:
     sides = (getattr(scenario, "source", None), getattr(scenario, "target", None))
     references = [side.object for side in sides if side is not None]
@@ -108,24 +131,30 @@ def _check_workspace_scope(environment: Any, scenario: BaseModel) -> None:
 
 def _format_result(result: Any, environment: Any) -> dict[str, Any]:
     object_id = str(ObjectReference(result.target_reference).object_id)
+    presentation = {
+        "html": format_task_result_with_target(result),
+        **build_links_from_metadata(environment, object_id),
+    }
+    if dashboard_url := getattr(result, "dashboard_url", None):
+        presentation["dashboard_url"] = dashboard_url
+    response: dict[str, Any] = {"status": "success"}
+    if message := getattr(result, "message", None):
+        response["message"] = message
     target = getattr(result, "target", None) or result._target  # evo-compute < 0.3.0 keeps it private
-    return {
-        "status": "success",
-        "message": result.message,
-        "target": {
-            **target.model_dump(mode="json", exclude_none=True),
-            "locator": {
-                "org_id": str(environment.org_id),
-                "workspace_id": str(environment.workspace_id),
-                "object_id": object_id,
-                "hub_url": environment.hub_url,
-            },
-        },
-        "presentation": {
-            "html": format_task_result_with_target(result),
-            **build_links_from_metadata(environment, object_id),
+    response["target"] = {
+        **target.model_dump(mode="json", exclude_none=True),
+        "locator": {
+            "org_id": str(environment.org_id),
+            "workspace_id": str(environment.workspace_id),
+            "object_id": object_id,
+            "hub_url": environment.hub_url,
         },
     }
+    response["presentation"] = presentation
+    for name in ("validation_summary", "validation_report"):
+        if (value := getattr(result, name, None)) is not None:
+            response[name] = value.model_dump(mode="json")
+    return response
 
 
 async def run_scenarios(workspace_id: str, scenarios: list[BaseModel], ctx: Context) -> dict[str, Any]:
