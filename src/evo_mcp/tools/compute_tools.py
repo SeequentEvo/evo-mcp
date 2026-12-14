@@ -7,12 +7,18 @@
 from typing import Annotated, Any
 
 from evo.compute.tasks.geostatistics.idw import IDWParameters
+from evo.compute.tasks.geostatistics.knn import KNNParameters
 from evo.compute.tasks.geostatistics.kriging import KrigingParameters
 from fastmcp import Context
 from pydantic import Field
 
-from evo_mcp.utils.compute_helpers import build_idw_parameters, build_kriging_parameters, run_scenarios
-from evo_mcp.utils.compute_params import FromBuildOutput, IDWBuildParams, KrigingBuildParams
+from evo_mcp.utils.compute_helpers import (
+    build_idw_parameters,
+    build_knn_parameters,
+    build_kriging_parameters,
+    run_scenarios,
+)
+from evo_mcp.utils.compute_params import FromBuildOutput, IDWBuildParams, KNNBuildParams, KrigingBuildParams
 
 
 def register_compute_tools(mcp) -> None:
@@ -47,6 +53,33 @@ def register_compute_tools(mcp) -> None:
         No variogram is required. This step does not execute estimation.
         """
         return await build_idw_parameters(workspace_id, params)
+
+    @mcp.tool()
+    async def knn_build_parameters(workspace_id: str, params: KNNBuildParams) -> dict[str, Any]:
+        """Build validated k-nearest neighbor (KNN) parameters for knn_run.
+
+        KNN estimates the arithmetic mean of accepted neighbors within the
+        search ellipsoid. neighborhood.max_samples sets the maximum neighbor count;
+        fewer may be used depending on sample availability and search limits.
+        Drillhole limits in the neighborhood need a DownholeIntervals source.
+        No variogram or weighting power is required. Does not run estimation.
+        """
+        return await build_knn_parameters(workspace_id, params)
+
+    @mcp.tool()
+    async def knn_run(
+        workspace_id: str,
+        scenarios: Annotated[list[Annotated[KNNParameters, FromBuildOutput]], Field(min_length=1)],
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Run k-nearest neighbor (KNN) estimation scenarios in parallel.
+
+        Accept payloads from knn_build_parameters and average accepted nearby
+        samples with equal weights. Give each scenario its own target
+        attribute. Writes target attributes and returns output references and
+        viewer links in input order, reporting progress.
+        """
+        return await run_scenarios(workspace_id, scenarios, ctx)
 
     @mcp.tool()
     async def idw_run(

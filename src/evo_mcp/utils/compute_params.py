@@ -9,6 +9,7 @@ from copy import copy
 from typing import Annotated, Any
 
 from evo.compute.tasks.geostatistics.idw import IDWParameters
+from evo.compute.tasks.geostatistics.knn import KNNParameters
 from evo.compute.tasks.geostatistics.kriging import KrigingParameters
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, create_model
 
@@ -84,3 +85,7 @@ class KrigingBuildParams(_with_sdk_fields(EstimationBuildParams, KrigingParamete
 
 class IDWBuildParams(_with_sdk_fields(EstimationBuildParams, IDWParameters, "source", "target", power=2.0)):
     """Inputs for inverse distance weighting."""
+
+
+class KNNBuildParams(_with_sdk_fields(EstimationBuildParams, KNNParameters, "source", "target")):
+    """Inputs for k-nearest neighbor estimation, the mean of accepted neighbors."""

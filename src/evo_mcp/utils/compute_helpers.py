@@ -12,6 +12,7 @@ from uuid import UUID
 from evo.common import StaticContext
 from evo.compute.tasks import run as run_compute
 from evo.compute.tasks.geostatistics.idw import IDWParameters
+from evo.compute.tasks.geostatistics.knn import KNNParameters
 from evo.compute.tasks.geostatistics.kriging import KrigingParameters
 from evo.objects import ObjectReference
 from evo.objects.typed import object_from_uuid
@@ -20,7 +21,7 @@ from fastmcp import Context
 from pydantic import BaseModel
 
 from evo_mcp.context import get_evo_context
-from evo_mcp.utils.compute_params import IDWBuildParams, KrigingBuildParams
+from evo_mcp.utils.compute_params import IDWBuildParams, KNNBuildParams, KrigingBuildParams
 from evo_mcp.utils.tool_support import MCPFeedback, build_links_from_metadata, get_workspace_environment
 
 _REFERENCE_FIELDS = ("variogram",)
@@ -75,6 +76,12 @@ async def build_idw_parameters(workspace_id: str, params: IDWBuildParams) -> dic
     """Resolve published objects and return the IDW payload the SDK would submit."""
     source, target = await _load_objects(workspace_id, params.point_set_object_id, params.target_object_id)
     return _estimation_payload(IDWParameters, params, source, target)
+
+
+async def build_knn_parameters(workspace_id: str, params: KNNBuildParams) -> dict[str, Any]:
+    """Resolve published objects and return the KNN payload the SDK would submit."""
+    source, target = await _load_objects(workspace_id, params.point_set_object_id, params.target_object_id)
+    return _estimation_payload(KNNParameters, params, source, target)
 
 
 def _object_references(scenario: BaseModel) -> list[str]:
