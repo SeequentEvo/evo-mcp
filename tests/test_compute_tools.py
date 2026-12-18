@@ -15,6 +15,7 @@ import pytest
 from evo.compute.client import JobClient
 from evo.compute.tasks import common as compute_common
 from evo.compute.tasks.geostatistics.idw import IDWParameters
+from evo.compute.tasks.geostatistics.knn import KNNParameters
 from evo.compute.tasks.geostatistics.kriging import KrigingParameters
 from evo.objects.typed import Attribute, DownholeIntervals, PendingAttribute, PointSet, Regular3DGrid, Variogram
 from fastmcp import FastMCP
@@ -23,7 +24,7 @@ from fastmcp.exceptions import ValidationError as InvalidArguments
 
 from evo_mcp.tools.compute_tools import register_compute_tools
 from evo_mcp.utils import compute_helpers
-from evo_mcp.utils.compute_params import IDWBuildParams, KrigingBuildParams
+from evo_mcp.utils.compute_params import IDWBuildParams, KNNBuildParams, KrigingBuildParams
 from evo_mcp.utils.tool_support import MCPFeedback
 
 HUB_URL = "https://api.test.evo.seequent.net"
@@ -34,7 +35,7 @@ TARGET_ID = "00000000-0000-0000-0000-000000000001"
 SOURCE_ID = "00000000-0000-0000-0000-000000000002"
 VARIOGRAM_ID = "00000000-0000-0000-0000-000000000003"
 SCHEMA_ID = "/objects/regular-3d-grid/1.0.0/regular-3d-grid.schema.json"
-ESTIMATION_TOOLS = ["kriging", "idw"]
+ESTIMATION_TOOLS = ["kriging", "idw", "knn"]
 ROTATION = {"dip_azimuth": 45.0, "dip": 30.0, "pitch": 10.0}
 needs_evo_compute_0_3 = pytest.mark.skipif(
     not hasattr(compute_common, "TaskParameters"), reason="SDK checks arrive in evo-compute 0.3.0"
@@ -252,6 +253,7 @@ async def test_kriging_build_accepts_legacy_search_and_method_names(compute):
     [
         (KrigingBuildParams, KrigingParameters, {"source", "target", "variogram"}),
         (IDWBuildParams, IDWParameters, {"source", "target"}),
+        (KNNBuildParams, KNNParameters, {"source", "target"}),
     ],
 )
 def test_build_inputs_offer_every_sdk_option(build_params, sdk_model, objects):
@@ -323,6 +325,14 @@ async def test_build_accepts_drillhole_limits_for_downhole_intervals(compute):
 async def test_build_rejects_blank_attribute_names(compute, tool, field):
     with pytest.raises(InvalidArguments, match=field):
         await build(compute, tool, build_inputs(tool, **{field: "   "}))
+    compute.resolve.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["power", "variogram_object_id", "kriging_method", "block_discretization"])
+async def test_knn_build_rejects_options_it_does_not_use(compute, field):
+    with pytest.raises(InvalidArguments, match=field):
+        await build(compute, "knn", build_inputs("knn", **{field: "unsupported"}))
     compute.resolve.assert_not_awaited()
 
 

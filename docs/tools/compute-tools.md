@@ -45,6 +45,20 @@ attribute references plus portal/viewer links in input order. Estimates create
 or update attributes on published target objects; this is not a dry run. Use
 distinct output attribute names when comparing scenarios.
 
+## K-nearest neighbors (KNN)
+
+Use `knn_build_parameters(workspace_id, params)` followed by
+`knn_run(workspace_id, scenarios)`. Inputs are the same source, target,
+`neighborhood`, and optional filters as IDW, without `power` or a variogram.
+
+Evo KNN computes the arithmetic mean of accepted neighbors, with equal weights.
+Set `neighborhood.max_samples` to the maximum neighbor count; this is not a
+separate `k` parameter. Search constraints and sample availability can reduce
+that count.
+
+The runner reports progress and returns created/updated attribute references
+and links in scenario order. Use distinct output attributes for comparisons.
+
 ## Kriging
 
 Kriging is deliberately **two steps** so the LLM (or user) can inspect and adjust
