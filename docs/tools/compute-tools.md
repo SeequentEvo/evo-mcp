@@ -59,6 +59,43 @@ that count.
 The runner reports progress and returns created/updated attribute references
 and links in scenario order. Use distinct output attributes for comparisons.
 
+## Conditional simulation (ConSim)
+
+Use `consim_build_parameters(workspace_id, params)` followed by
+`consim_run(workspace_id, scenarios)`. This wraps the SDK's high-level `consim`
+task: Evo handles normal-score transformation, conditioning kriging,
+turning-bands simulation, back-transformation, and requested statistics and
+reporting. MCP does not implement the numerical algorithms or download all
+realizations.
+
+Required inputs are `point_set_object_id`, an existing numeric
+`point_set_attribute`, `target_object_id`, `variogram_object_id`, and
+`neighborhood`. The target must be a `Regular3DGrid` or `RegularMasked3DGrid`.
+Local staged edits must be published first. Use a variogram compatible with the
+simulation's normal-score modelling workflow; schema validation does not
+establish scientific suitability.
+
+The other options come straight from the SDK's `ConSimParameters`, with the same
+names, defaults, and limits, and the tool schema describes each one. Options left
+out use the SDK default; for example, `number_of_simulations_to_save` defaults to
+the number of simulations, up to five. `distribution` takes a `weights_attribute`
+name (such as declustering weights) and optional `tail_extrapolation`. The
+neighborhood takes no octant, quadrant, or drillhole limits.
+
+Results contain the target locator, mean/variance/min/max attribute references,
+the saved ensemble reference when requested, optional quantile and cutoff
+references, the validation summary and report, and portal, viewer, and
+dashboard links.
+
+With evo-compute 0.2.0, the tool schema doesn't describe the options,
+`number_of_simulations_to_save` defaults to five, and results leave out the
+validation report.
+
+Concurrent ConSim scenarios must use different target grids. These are real
+compute jobs, not dry runs: grid size, simulation count, line count, and
+discretization affect runtime and storage. Validate simulation statistics and
+conditioning against representative data before production use.
+
 ## Kriging
 
 Kriging is deliberately **two steps** so the LLM (or user) can inspect and adjust

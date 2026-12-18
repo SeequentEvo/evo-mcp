@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from copy import copy
 from typing import Annotated, Any
 
+from evo.compute.tasks.geostatistics.conditioned_simulator import ConSimParameters, TailExtrapolationParams
 from evo.compute.tasks.geostatistics.idw import IDWParameters
 from evo.compute.tasks.geostatistics.knn import KNNParameters
 from evo.compute.tasks.geostatistics.kriging import KrigingParameters
@@ -89,3 +90,25 @@ class IDWBuildParams(_with_sdk_fields(EstimationBuildParams, IDWParameters, "sou
 
 class KNNBuildParams(_with_sdk_fields(EstimationBuildParams, KNNParameters, "source", "target")):
     """Inputs for k-nearest neighbor estimation, the mean of accepted neighbors."""
+
+
+_CONSIM_OBJECTS = ("source_object", "source_attribute", "target_object", "variogram_model")
+
+
+class ConSimDistributionInput(TaskInputModel):
+    """Normal-score distribution options, with the weights given as a source attribute name."""
+
+    weights_attribute: str | None = Field(
+        default=None, description="Existing numeric source attribute with declustering weights, e.g. 'declust_wt'."
+    )
+    tail_extrapolation: TailExtrapolationParams | None = None
+
+
+class ConSimBuildParams(_with_sdk_fields(TaskInputModel, ConSimParameters, *_CONSIM_OBJECTS)):
+    """Inputs for conditional simulation onto a regular or masked 3D grid."""
+
+    point_set_object_id: str = Field(description="UUID of the published object with the conditioning samples.")
+    point_set_attribute: str = Field(pattern=r"\S", description="Existing numeric attribute with the sample values.")
+    target_object_id: str = Field(description="UUID of the target Regular3DGrid or RegularMasked3DGrid.")
+    variogram_object_id: VariogramObjectId
+    distribution: ConSimDistributionInput | None = None
