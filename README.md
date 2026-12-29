@@ -310,6 +310,8 @@ When the server is running in HTTP mode, you can choose to enable client-delegat
 
 Delegated auth requires `EVO_MCP_JWT_SIGNING_KEY`. Generate a private key with `openssl rand -hex 32` and set the variable before starting the server. See [delegated auth key setup](docs/authentication.md#client-delegated-authentication) for deployment and upgrade details.
 
+Delegated HTTP uses session-bound file transfer and does not expose server-local filesystem tools. Upload inputs with `prepare_file_upload` and pass the returned `file_ref` instead of a filesystem path.
+
 
 **Definitions**
 - **Server-managed auth (default)**: The MCP server is the OAuth client. It handles authentication internally. All clients share the same Evo session and identity. Suitable for single-identity workflows where the server is only accessible to a single user or service account.
