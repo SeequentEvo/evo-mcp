@@ -27,11 +27,12 @@ import anyio
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse
 
+from evo_mcp.context import delegated_mode
 from evo_mcp.runtime_paths import get_cache_dir
 
 logger = logging.getLogger(__name__)
 
-REMOTE_FILE_TRANSFER = os.getenv("EVO_MCP_REMOTE_FILE_TRANSFER", "").lower() in ("true", "1")
+REMOTE_FILE_TRANSFER = delegated_mode or os.getenv("EVO_MCP_REMOTE_FILE_TRANSFER", "").lower() in ("true", "1")
 MAX_REMOTE_FILE_TRANSFER_SIZE_BYTES = int(os.getenv("EVO_MCP_REMOTE_FILE_TRANSFER_MAX_SIZE_BYTES", "52428800"))
 if MAX_REMOTE_FILE_TRANSFER_SIZE_BYTES <= 0:
     raise ValueError("EVO_MCP_REMOTE_FILE_TRANSFER_MAX_SIZE_BYTES must be a positive integer.")

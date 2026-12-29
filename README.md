@@ -112,7 +112,7 @@ flowchart LR
    ```bash
    cp .env.example .env
    ```
-   Then fill in your auth and deployment settings in [Configure your environment](#5-configure-your-environment); `.env.example` shows the available options.
+   Then fill in your auth and deployment settings in [Configure your environment](#5-configure-your-environment). Both Docker examples below enable delegated auth. Generate a key with `openssl rand -hex 32` and set `EVO_MCP_JWT_SIGNING_KEY` to that value in `.env` before starting.
 2. Start the server from the published image:
   ```bash
    docker run --rm \
@@ -307,6 +307,10 @@ Note: The service app must be explicitly granted access to your Evo instance and
 
 ##### Client-delegated authentication for multi-session scenarios (optional)
 When the server is running in HTTP mode, you can choose to enable client-delegated authentication to support multiple sessions with different users/identities. In this mode, each client (VS Code, Cursor, etc.) authenticates separately via OIDCProxy and holds its own token. The server maintains separate Evo sessions per client token. This is suitable for multi-user shared server scenarios where each user needs to authenticate with their own Bentley account and access their own Evo workspaces.
+
+Delegated auth requires `EVO_MCP_JWT_SIGNING_KEY`. Generate a private key with `openssl rand -hex 32` and set the variable before starting the server. See [delegated auth key setup](docs/authentication.md#client-delegated-authentication) for deployment and upgrade details.
+
+Delegated HTTP uses session-bound file transfer and does not expose server-local filesystem tools. Upload inputs with `prepare_file_upload` and pass the returned `file_ref` instead of a filesystem path.
 
 
 **Definitions**

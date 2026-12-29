@@ -38,7 +38,7 @@ from starlette.responses import JSONResponse
 
 from evo_mcp.client_auth import create_auth_provider
 from evo_mcp.context import SESSION_TTL_SECONDS
-from evo_mcp.file_transfer import file_transfer_lifespan
+from evo_mcp.file_transfer import REMOTE_FILE_TRANSFER, file_transfer_lifespan
 from evo_mcp.session_support import StatelessProtocolMiddleware
 from evo_mcp.tool_strategy import BOOTSTRAP_TOOLS, SearchEngine, ToolStrategy, apply_strategy
 from evo_mcp.tools import (
@@ -104,7 +104,6 @@ TOOL_FILTER = os.getenv(
     ),
 ).lower()
 VALID_TOOL_FILTERS = ["admin", "data", "compute", "all"]
-REMOTE_FILE_TRANSFER = os.getenv("EVO_MCP_REMOTE_FILE_TRANSFER", "").lower() in ("1", "true")
 
 if REMOTE_FILE_TRANSFER and TRANSPORT != "http":
     raise ValueError("EVO_MCP_REMOTE_FILE_TRANSFER requires MCP_TRANSPORT=http.")
