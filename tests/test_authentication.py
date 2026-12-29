@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import secrets
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -16,6 +17,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from evo.oauth import EvoScopes
+from fastmcp import settings
 from fastmcp.server.auth.oidc_proxy import OIDCConfiguration, OIDCProxy
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -25,6 +27,15 @@ from evo_mcp.client_auth import SilentAuthOIDCProxy, create_auth_provider
 
 _BASE_URL = "https://mcp.example"
 _ALLOWED_REDIRECT_URI = "https://allowed.example/callback"
+_TEST_SIGNING_KEY = secrets.token_hex(32)
+_DELEGATED_SERVER_ENV = {
+    "MCP_TRANSPORT": "http",
+    "CLIENT_DELEGATED_AUTH": "true",
+    "AUTH_METHOD": "native_app",
+    "EVO_CLIENT_ID": "evo-client",
+    "MCP_PUBLIC_BASE_URL": _BASE_URL,
+    "PYTHON_DOTENV_DISABLED": "1",
+}
 
 
 def _ims_configuration() -> OIDCConfiguration:
@@ -39,11 +50,19 @@ def _ims_configuration() -> OIDCConfiguration:
     )
 
 
+@pytest.fixture(autouse=True)
+def isolate_oauth_store(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "home", tmp_path)
+
+
 @pytest.fixture
 def auth_provider_factory():
     def create(**environment: str) -> SilentAuthOIDCProxy:
         with (
-            patch.dict(os.environ, {"EVO_CLIENT_ID": "evo-client"} | environment),
+            patch.dict(
+                os.environ,
+                {"EVO_CLIENT_ID": "evo-client", "EVO_MCP_JWT_SIGNING_KEY": _TEST_SIGNING_KEY} | environment,
+            ),
             patch.object(
                 SilentAuthOIDCProxy,
                 "get_oidc_configuration",
@@ -85,12 +104,7 @@ def delegated_server():
     with (
         patch.dict(
             os.environ,
-            {
-                "MCP_TRANSPORT": "http",
-                "CLIENT_DELEGATED_AUTH": "true",
-                "EVO_CLIENT_ID": "evo-client",
-                "MCP_PUBLIC_BASE_URL": _BASE_URL,
-            },
+            _DELEGATED_SERVER_ENV | {"EVO_MCP_JWT_SIGNING_KEY": _TEST_SIGNING_KEY},
         ),
         patch.object(
             SilentAuthOIDCProxy,
@@ -119,6 +133,7 @@ async def delegated_server_client(delegated_server):
 
 def test_auth_provider_uses_evo_public_client_settings(auth_provider):
     assert auth_provider._forward_resource is False
+    assert auth_provider._upstream_client_secret is None
     assert auth_provider._token_endpoint_auth_method == "none"
     assert auth_provider._require_authorization_consent == "remember"
     assert auth_provider._redirect_path == "/signin-callback"
@@ -138,6 +153,29 @@ def test_auth_provider_uses_custom_ims_callback_path(auth_provider_factory):
 def test_auth_provider_requires_an_evo_client_id(auth_provider_factory):
     with pytest.raises(ValueError, match="EVO_CLIENT_ID environment variable is required"):
         auth_provider_factory(EVO_CLIENT_ID="")
+
+
+def test_auth_provider_uses_configured_signing_key(auth_provider, auth_provider_factory):
+    other_provider = auth_provider_factory(EVO_MCP_JWT_SIGNING_KEY=secrets.token_hex(32))
+
+    assert auth_provider._jwt_signing_key != other_provider._jwt_signing_key
+
+
+@pytest.mark.parametrize("signing_key", [None, " ", "unused"], ids=["missing", "blank", "too-short"])
+def test_delegated_server_refuses_to_start_without_a_valid_signing_key(monkeypatch, signing_key):
+    monkeypatch.delitem(sys.modules, "mcp_tools", raising=False)
+    for name, value in _DELEGATED_SERVER_ENV.items():
+        monkeypatch.setenv(name, value)
+    if signing_key is None:
+        monkeypatch.delenv("EVO_MCP_JWT_SIGNING_KEY", raising=False)
+    else:
+        monkeypatch.setenv("EVO_MCP_JWT_SIGNING_KEY", signing_key)
+
+    with (
+        patch.object(SilentAuthOIDCProxy, "get_oidc_configuration", return_value=_ims_configuration()),
+        pytest.raises(ValueError, match="EVO_MCP_JWT_SIGNING_KEY must be set"),
+    ):
+        importlib.import_module("mcp_tools")
 
 
 @pytest.mark.asyncio

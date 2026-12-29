@@ -87,6 +87,13 @@ def create_auth_provider(base_url: str):
             "EVO_CLIENT_ID environment variable is required for authentication. "
             "Set the EVO_CLIENT_ID environment variable to the client ID of a native app you can create at the Seequent Developer Portal."
         )
+    jwt_signing_key = os.getenv("EVO_MCP_JWT_SIGNING_KEY", "").strip()
+    if len(jwt_signing_key) < 32:
+        raise ValueError(
+            "EVO_MCP_JWT_SIGNING_KEY must be set to a random secret of at least 32 characters "
+            "when client-delegated authentication is enabled. Generate one with 'openssl rand -hex 32'."
+        )
+
     issuer_url = os.getenv("ISSUER_URL", "https://ims.bentley.com")
     config_url = f"{issuer_url}/.well-known/openid-configuration"
 
@@ -101,7 +108,8 @@ def create_auth_provider(base_url: str):
     return SilentAuthOIDCProxy(
         config_url=config_url,
         client_id=client_id,
-        client_secret="unused",
+        client_secret=None,
+        jwt_signing_key=jwt_signing_key,
         token_endpoint_auth_method="none",
         base_url=base_url,
         redirect_path=redirect_path,

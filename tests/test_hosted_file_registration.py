@@ -46,6 +46,7 @@ asyncio.run(check())
             "EVO_MCP_REMOTE_FILE_TRANSFER": "true",
             "MCP_TRANSPORT": "http",
             "CLIENT_DELEGATED_AUTH": "false",
+            "EVO_MCP_JWT_SIGNING_KEY": "",
             "MCP_TOOL_FILTER": tool_filter,
             "MCP_TOOL_STRATEGY": "none",
             "EVO_MCP_STATE_DIR": str(tmp_path),

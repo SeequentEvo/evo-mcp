@@ -129,6 +129,10 @@ sequenceDiagram
 
 Used when `CLIENT_DELEGATED_AUTH=true` with `MCP_TRANSPORT=http`. Each AI client authenticates independently — the MCP server acts as an OAuth authorization server using FastMCP's [OIDCProxy](https://gofastmcp.com/servers/auth#oidcproxy).
 
+Set `EVO_MCP_JWT_SIGNING_KEY` before starting the server. Generate it with `openssl rand -hex 32` and keep it in deployment secret storage or an untracked `.env` file. The server refuses to start in delegated mode if the key is missing or shorter than 32 characters. FastMCP uses the key for proxy token signing and to derive the default OAuth storage encryption key. Bentley IMS does not receive it.
+
+Use a different key per deployment. Keep it stable across restarts and consistent across replicas of the same deployment. When upgrading from a release that used the fixed proxy key, stop the old server, remove its old proxy OAuth store, and have MCP clients reconnect and sign in again.
+
 OIDCProxy implements the MCP authorization specification:
 - **Dynamic Client Registration (DCR)** — clients register themselves
 - **Authorization Code + PKCE** — browser-based user authentication proxied to Bentley IMS
